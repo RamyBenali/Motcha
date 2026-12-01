@@ -56,7 +56,7 @@ export class GameError extends Error {
   }
 }
 
-const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+export const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 
 export function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
   const s = { ...base };
@@ -74,7 +74,7 @@ export function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
   return s;
 }
 
-function cleanName(raw) {
+export function cleanName(raw) {
   const name = (typeof raw === 'string' ? raw : '')
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
     .replace(/\s+/g, ' ')
@@ -97,7 +97,7 @@ const freshRound = (status = 'idle') => ({
 
 const freshStats = () => ({ found: 0, failed: 0, attemptsSum: 0, fastestMs: null, firsts: 0, attacks: 0, hints: 0, genius: 0 });
 
-function shuffle(list) {
+export function shuffle(list) {
   for (let i = list.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
     [list[i], list[j]] = [list[j], list[i]];
@@ -105,11 +105,14 @@ function shuffle(list) {
   return list;
 }
 
-function send(ws, message) {
+export function send(ws, message) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(message));
 }
 
 export class Room {
+  /** Le jeu de ce salon : « words » (mot à deviner) ou « globe » (pays à trouver, voir globe-room.js). */
+  game = 'words';
+
   constructor(code, { solo = false, kind = 'multi', settings } = {}) {
     this.code = code;
     this.solo = solo;
@@ -177,8 +180,8 @@ export class Room {
         connected: false,
         disconnectedAt: Date.now(),
         score: 0,
-        r: freshRound(this.phase === 'playing' ? 'spectating' : 'idle'),
-        stats: freshStats(),
+        r: this.freshPlayerRound(this.phase === 'playing' ? 'spectating' : 'idle'),
+        stats: this.freshPlayerStats(),
         lastChat: 0,
         lastEmote: 0,
       };
@@ -195,6 +198,15 @@ export class Room {
     }
     this.attach(p, ws, quiet);
     return p;
+  }
+
+  /** État d'un joueur pour la manche en cours (propre à chaque jeu). */
+  freshPlayerRound(status = 'idle') {
+    return freshRound(status);
+  }
+
+  freshPlayerStats() {
+    return freshStats();
   }
 
   /** `quiet` : ne pas diffuser l'état tout de suite (l'appelant le fera lui-même). */
@@ -253,9 +265,14 @@ export class Room {
     if (this.players.size === 0) return;
     if (this.connected.length === 0 && this.emptySince === null) this.emptySince = Date.now();
     if (this.hostId === p.id) this.pickNewHost();
+    this.onPlayerRemoved(p);
+    this.sync();
+  }
+
+  /** Un joueur vient de quitter le salon pour de bon : la partie s'adapte. */
+  onPlayerRemoved(p) {
     if (this.phase === 'choosing' && this.round.masterId === p.id) this.skipMaster();
     else if (this.phase === 'playing') this.checkRoundEnd(Date.now());
-    this.sync();
   }
 
   pickNewHost() {
@@ -337,7 +354,7 @@ export class Room {
     this.roundIndex = -1;
     this.totalRounds = 0;
     this.masterQueue = [];
-    for (const p of this.players.values()) p.r = freshRound();
+    for (const p of this.players.values()) p.r = this.freshPlayerRound();
     this.sync();
   }
 
@@ -660,18 +677,21 @@ export class Room {
     // Pas de triche : pendant la manche, un joueur qui connaît le mot ne peut pas l'écrire.
     // Ceux qui cherchent encore ne sont pas filtrés : ils ne le connaissent pas, et masquer leur
     // message reviendrait à leur confirmer qu'ils viennent de le trouver.
-    let hidden = false;
-    if (this.phase === 'playing' && this.round.word && p.r.status !== 'playing') {
-      const letters = text
-        .toLowerCase()
-        .replace(/œ/g, 'oe')
-        .replace(/æ/g, 'ae')
-        .normalize('NFD')
-        .toUpperCase()
-        .replace(/[^A-Z]/g, '');
-      hidden = letters.includes(this.round.word);
-    }
+    const hidden = this.revealsSecret(p, text);
     this.broadcast({ t: 'chat', id: p.id, name: p.name, avatar: p.avatar, text: hidden ? '' : text, hidden });
+  }
+
+  /** Vrai si ce message donnerait la réponse à ceux qui cherchent encore. */
+  revealsSecret(p, text) {
+    if (this.phase !== 'playing' || !this.round?.word || p.r.status === 'playing') return false;
+    const letters = text
+      .toLowerCase()
+      .replace(/œ/g, 'oe')
+      .replace(/æ/g, 'ae')
+      .normalize('NFD')
+      .toUpperCase()
+      .replace(/[^A-Z]/g, '');
+    return letters.includes(this.round.word);
   }
 
   emote(p, emoji) {
@@ -707,7 +727,11 @@ export class Room {
     // Plus personne en ligne : la partie se fige au lieu de défiler toute seule.
     // (Un chrono déjà lancé continue de courir ; le salon est supprimé s'il reste vide trop longtemps.)
     if (this.connected.length === 0) return;
+    this.tickGame(now);
+  }
 
+  /** Ce qui dépend du temps pendant une partie (propre à chaque jeu). */
+  tickGame(now) {
     // Partie qui ne peut pas continuer à un seul : on laisse une minute à l'absent pour revenir.
     const short = !this.solo && this.settings.mode === 'master' && this.connected.length < 2;
     const mayReturn = [...this.players.values()].some((p) => !p.connected && now - p.disconnectedAt < LIMITS.returnMs);
@@ -749,6 +773,7 @@ export class Room {
     return {
       t: 'state',
       now,
+      game: this.game,
       code: this.code,
       solo: this.solo,
       kind: this.kind,

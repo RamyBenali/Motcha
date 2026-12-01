@@ -3,7 +3,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream';
-import { stat } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createHub } from './hub.js';
@@ -67,6 +68,18 @@ async function resolveFile(urlPath) {
   return null;
 }
 
+// Textes compressés une fois pour toutes (la carte du monde pèse 750 Ko, 150 Ko une fois compressée).
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.webmanifest', '.svg', '.txt']);
+const gzipCache = new Map(); // fichier → { etag, body }
+
+async function gzipped(file, etag) {
+  const hit = gzipCache.get(file);
+  if (hit?.etag === etag) return hit.body;
+  const body = gzipSync(await readFile(file), { level: 9 });
+  gzipCache.set(file, { etag, body });
+  return body;
+}
+
 async function serveStatic(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD' }).end();
@@ -90,6 +103,17 @@ async function serveStatic(req, res) {
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers).end();
     return;
+  }
+  if (COMPRESSIBLE.has(ext)) {
+    headers.Vary = 'Accept-Encoding';
+    if (/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+      const body = await gzipped(file, etag);
+      headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = body.length;
+      res.writeHead(200, headers);
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
   }
   headers['Content-Length'] = info.size;
   res.writeHead(200, headers);

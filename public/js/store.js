@@ -62,15 +62,31 @@ const DEFAULT_PREFS = {
   lang: 'fr',
   solo: { length: 5, attempts: 6, timer: 0, hints: true, firstLetter: false },
   multi: {},
+  game: 'words', // jeu affiché à l'accueil : words | globe
+  globe: { level: 'normal', continent: 'world', hints: true, chrono: 180 },
+  globeMulti: {},
+  globeView: 'globe', // globe | flat
 };
 const storedPrefs = load('prefs', {});
-export const prefs = { ...DEFAULT_PREFS, ...storedPrefs, solo: { ...DEFAULT_PREFS.solo, ...(isObject(storedPrefs.solo) ? storedPrefs.solo : {}) } };
+export const prefs = {
+  ...DEFAULT_PREFS,
+  ...storedPrefs,
+  solo: { ...DEFAULT_PREFS.solo, ...(isObject(storedPrefs.solo) ? storedPrefs.solo : {}) },
+  globe: { ...DEFAULT_PREFS.globe, ...(isObject(storedPrefs.globe) ? storedPrefs.globe : {}) },
+};
 // Une valeur enregistrée du mauvais type (ancienne version, fichier abîmé) retombe sur le réglage par défaut.
 for (const key of ['sound', 'colorblind']) if (typeof prefs[key] !== 'boolean') prefs[key] = DEFAULT_PREFS[key];
 if (!['night', 'day'].includes(prefs.theme)) prefs.theme = DEFAULT_PREFS.theme;
 if (!['auto', 'azerty', 'qwerty'].includes(prefs.layout)) prefs.layout = DEFAULT_PREFS.layout;
 if (!['fr', 'en'].includes(prefs.lang)) prefs.lang = DEFAULT_PREFS.lang;
 if (!isObject(prefs.multi)) prefs.multi = {};
+if (!isObject(prefs.globeMulti)) prefs.globeMulti = {};
+if (!['words', 'globe'].includes(prefs.game)) prefs.game = DEFAULT_PREFS.game;
+if (!['globe', 'flat'].includes(prefs.globeView)) prefs.globeView = DEFAULT_PREFS.globeView;
+if (!['easy', 'normal', 'hard'].includes(prefs.globe.level)) prefs.globe.level = DEFAULT_PREFS.globe.level;
+if (!['world', 'europe', 'africa', 'asia', 'americas', 'oceania'].includes(prefs.globe.continent)) prefs.globe.continent = DEFAULT_PREFS.globe.continent;
+if (![60, 120, 180, 300].includes(prefs.globe.chrono)) prefs.globe.chrono = DEFAULT_PREFS.globe.chrono;
+if (typeof prefs.globe.hints !== 'boolean') prefs.globe.hints = DEFAULT_PREFS.globe.hints;
 export const savePrefs = () => save('prefs', prefs);
 
 export function applyPrefs() {
@@ -95,7 +111,25 @@ function readStats() {
     // days["fr|2026-11-19"] = { found, attempts, max, rows, word }
     daily: { streak: num(daily.streak), maxStreak: num(daily.maxStreak), last: typeof daily.last === 'string' ? daily.last : null, days: obj(daily.days) },
     multi: { games: num(multi.games), wins: num(multi.wins) },
+    globe: readGlobeStats(obj(raw.globe), obj, num),
     counted: Array.isArray(raw.counted) ? raw.counted.filter((id) => typeof id === 'string').slice(-30) : [],
+  };
+}
+
+/** Statistiques du jeu Globe. */
+function readGlobeStats(g, obj, num) {
+  const daily = obj(g.daily);
+  return {
+    played: num(g.played),
+    wins: num(g.wins),
+    guesses: num(g.guesses), // total des essais des parties gagnées
+    best: num(g.best), // record d'essais (le plus petit), 0 = aucun
+    dist: obj(g.dist), // nombre d'essais → nombre de parties
+    chronoBest: num(g.chronoBest),
+    multi: num(g.multi),
+    multiWins: num(g.multiWins),
+    // days["2026-12-01"] = { found, n, rows: [distances], c: code }
+    daily: { streak: num(daily.streak), maxStreak: num(daily.maxStreak), last: typeof daily.last === 'string' ? daily.last : null, days: obj(daily.days) },
   };
 }
 
@@ -137,8 +171,8 @@ export const session = {
 export const dailyId = (lang, key) => `${lang}|${key}`;
 
 /** Série de jours encore valable aujourd'hui : elle retombe à zéro dès qu'un jour est sauté. */
-export function liveDailyStreak(todayKey) {
-  const { last, streak } = stats.daily;
+export function liveDailyStreak(todayKey, daily = stats.daily) {
+  const { last, streak } = daily;
   return last === todayKey || last === dayBefore(todayKey) ? streak : 0;
 }
 

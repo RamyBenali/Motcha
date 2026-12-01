@@ -3,14 +3,20 @@ import { h, clear, avatarEl, wordTiles, keepFocus } from './dom.js';
 import { openModal } from './modal.js';
 import { segmented, stepper, field, optionRow } from './controls.js';
 import { prefs, savePrefs, applyPrefs, stats, liveDailyStreak } from './store.js';
-import { render, dailyKeyNow } from './core.js';
+import { S, render, dailyKeyNow } from './core.js';
 import { AVATARS, TIMER_CHOICES, LANG_NAMES, ATTACK_INFO } from './consts.js';
 import { refreshSoundButtons } from './parts.js';
+import { openGlobeHowTo } from './ui-globe.js';
 import { play } from './sfx.js';
 
 // ───────────── comment jouer ─────────────
 
 export function openHowTo() {
+  // Sur l'accueil, l'aide suit le jeu choisi ; dans un salon, le jeu du salon.
+  if ((S.room?.game ?? prefs.game) === 'globe') {
+    openGlobeHowTo();
+    return;
+  }
   const legend = (letter, state, title, text) =>
     h('div.legend-row', wordTiles(letter, [state], 'mid'), h('span', h('b', title), ` — ${text}`));
   const score = (points, text) => h('li', h('b.pts', points), h('span', text));
@@ -156,6 +162,21 @@ export function openStats() {
       ),
       h('h3', 'Entre amis'),
       h('div.stat-row', big(multi.games, 'parties'), big(multi.wins, 'victoires')),
+      h('h3', '🌍 Globe'),
+      h(
+        'div.stat-row',
+        big(stats.globe.played, stats.globe.played > 1 ? 'parties solo' : 'partie solo'),
+        big(stats.globe.wins ? (stats.globe.guesses / stats.globe.wins).toFixed(1).replace('.', ',') : '–', 'essais en moyenne'),
+        big(stats.globe.best || '–', 'record d’essais'),
+        big(stats.globe.chronoBest, 'record contre la montre'),
+      ),
+      h(
+        'div.stat-row',
+        big(liveDailyStreak(dailyKeyNow(), stats.globe.daily), 'jours d’affilée'),
+        big(stats.globe.daily.maxStreak, 'record de jours'),
+        big(stats.globe.multi, 'parties entre amis'),
+        big(stats.globe.multiWins, 'victoires'),
+      ),
     ],
   });
 }

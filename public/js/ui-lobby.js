@@ -10,6 +10,7 @@ import { lengthOptions, langOptions } from './ui-panels.js';
 import { mountChat } from './chat.js';
 import { toast } from './fx.js';
 import { confirmModal } from './modal.js';
+import { GLOBE_MODES, GLOBE_LEVELS, continentOptions, levelOptions } from './ui-globe.js';
 
 let root = null;
 let codeEl;
@@ -104,7 +105,106 @@ function paintPlayers(room) {
   clear(playersEl, rows);
 }
 
+/** Règles d'un salon Globe. */
+function paintGlobeRules(room) {
+  const s = room.settings;
+  const host = isHost();
+  const locked = !host;
+  const set = (patch) => send({ t: 'settings', settings: patch });
+  clear(
+    rulesEl,
+    h('div.card-head', h('h2', '🌍 Globe · règles'), locked && h('span.tag', 'Choisies par l’hôte')),
+    h(
+      'div.mode-pick',
+      { role: 'radiogroup', 'aria-label': 'Mode de jeu' },
+      Object.entries(GLOBE_MODES).map(([key, mode]) =>
+        h(
+          'button.mode-opt',
+          { type: 'button', role: 'radio', 'aria-checked': String(s.mode === key), class: s.mode === key ? 'on' : '', disabled: locked, onclick: () => set({ mode: key }) },
+          h('span.mode-ico', mode.icon),
+          h('b', mode.name),
+          h('small', mode.desc),
+        ),
+      ),
+    ),
+    field('Difficulté', segmented(levelOptions(), s.level, (v) => set({ level: v }), { disabled: locked, label: 'Difficulté' }), GLOBE_LEVELS[s.level].desc),
+    field('Région', segmented(continentOptions(), s.continent, (v) => set({ continent: v }), { disabled: locked, cls: 'wrap', label: 'Région' })),
+    field(
+      'Pays à trouver',
+      segmented(
+        [3, 5, 7, 10].map((n) => [n, String(n)]),
+        s.rounds,
+        (v) => set({ rounds: v }),
+        { disabled: locked, label: 'Nombre de pays' },
+      ),
+    ),
+    field(
+      'Temps par tour',
+      segmented(
+        [
+          [0, 'Sans'],
+          [15, '15 s'],
+          [30, '30 s'],
+          [45, '45 s'],
+          [60, '1 min'],
+        ],
+        s.turnTime,
+        (v) => set({ turnTime: v }),
+        { disabled: locked, cls: 'wrap', label: 'Temps par tour' },
+      ),
+      'Le temps écoulé, la main passe au suivant',
+    ),
+    field(
+      'Essais par pays',
+      segmented(
+        [
+          [0, '∞'],
+          [10, '10'],
+          [20, '20'],
+          [30, '30'],
+        ],
+        s.limit,
+        (v) => set({ limit: v }),
+        { disabled: locked, label: 'Essais par pays' },
+      ),
+      s.limit ? 'Au-delà, personne ne marque' : 'Sans limite : on cherche jusqu’à trouver',
+    ),
+    h(
+      'div.opts',
+      optionRow('🧭', 'Indices', s.mode === 'coop' ? 'Continent, boussole, initiale : partagés par l’équipe' : 'Continent, boussole, initiale : secrets et payants', s.hints, (v) => set({ hints: v }), locked),
+      optionRow('📍', 'Repères sur la carte', 'Touche la carte pour montrer une zone aux autres', s.pings, (v) => set({ pings: v }), locked),
+    ),
+  );
+  paintFoot(room, false);
+  if (host) {
+    const snapshot = JSON.stringify(s);
+    if (JSON.stringify(prefs.globeMulti) !== snapshot) {
+      prefs.globeMulti = JSON.parse(snapshot);
+      savePrefs();
+    }
+  }
+}
+
+function paintFoot(room, master) {
+  const online = room.players.filter((p) => p.connected).length;
+  if (isHost()) {
+    const blocked = master && online < 2;
+    clear(
+      footEl,
+      h('button.btn.primary.big.wide', { type: 'button', disabled: blocked, onclick: () => send({ t: 'start' }) }, '🚀 Lancer la partie'),
+      h(
+        'small.muted',
+        blocked ? 'Il faut être au moins 2 pour le Maître du mot.' : online < 2 ? 'Tu peux lancer seul pour tester, mais c’est plus drôle à plusieurs !' : `${online} joueurs prêts.`,
+      ),
+    );
+  } else {
+    const hostName = playerById(room.hostId)?.name ?? 'l’hôte';
+    clear(footEl, h('p.waiting', h('span.dots', h('i'), h('i'), h('i')), `En attente de ${hostName}`));
+  }
+}
+
 function paintRules(room) {
+  if (room.game === 'globe') return paintGlobeRules(room);
   const s = room.settings;
   const host = isHost();
   const locked = !host;

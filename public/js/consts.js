@@ -77,6 +77,13 @@ export const AWARDS = {
   genius: { icon: '🎯', name: 'Coup de génie', text: (v) => `${plural(v, 'mot trouvé', 'mots trouvés')} en 2 essais max` },
   saboteur: { icon: '😈', name: 'Saboteur', text: (v) => plural(v, 'coup bas', 'coups bas') },
   unlucky: { icon: '🫠', name: 'Poissard', text: (v) => plural(v, 'mot raté', 'mots ratés') },
+  // Globe
+  explorer: { icon: '🧭', name: 'Explorateur', text: (v) => plural(v, 'pays trouvé', 'pays trouvés') },
+  compass: { icon: '🔥', name: 'Boussole humaine', text: (v) => plural(v, 'record de chaleur', 'records de chaleur') },
+  eagle: { icon: '🦅', name: 'Œil de lynx', text: (v) => `${v.toLocaleString('fr-FR')} km d’écart en moyenne` },
+  traveler: { icon: '✈️', name: 'Globe-trotter', text: (v) => `des propositions sur ${v} continents` },
+  passer: { icon: '🤝', name: 'Le passeur', text: (v) => `a passé la main ${plural(v, 'fois', 'fois')}` },
+  sleepy: { icon: '😴', name: 'Dans la lune', text: (v) => `${plural(v, 'tour', 'tours')} laissé${v > 1 ? 's' : ''} filer` },
 };
 
 export const TIMER_CHOICES = [

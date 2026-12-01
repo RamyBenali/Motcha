@@ -54,9 +54,10 @@ function connect(port, name, secret) {
       wait(check, label) {
         return new Promise((ok, ko) => {
           const waiter = { check, ok };
+          const where = (new Error().stack ?? '').split('\n').find((l) => l.includes('.test.')) ?? '';
           const timer = setTimeout(() => {
             client.waiters.splice(client.waiters.indexOf(waiter), 1);
-            ko(new Error(`${name} : délai dépassé en attendant « ${label} »`));
+            ko(new Error(`${name} : délai dépassé en attendant « ${label} » ${where.trim()}`));
           }, 4000);
           waiter.ok = (m) => {
             clearTimeout(timer);

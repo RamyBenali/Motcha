@@ -1,6 +1,7 @@
 // Registre des salons et aiguillage des messages WebSocket.
 import { randomInt } from 'node:crypto';
 import { Room, GameError, LIMITS, ATTACKS, EMOTES } from './room.js';
+import { GlobeRoom } from './globe-room.js';
 import { MIN_LEN, MAX_LEN, dailyKey } from './words.js';
 
 // Pas de voyelles : aucun risque de tomber sur un vrai mot (ni sur un gros mot) dans un code de salon.
@@ -58,8 +59,10 @@ export function createHub() {
       if (rooms.size >= MAX_ROOMS) throw new GameError('busy');
       leaveCurrent(ws.ctx);
       const solo = m.solo === true;
-      const kind = solo && ['free', 'daily', 'survival'].includes(m.kind) ? m.kind : 'free';
-      const room = new Room(makeCode(), { solo, kind, settings: m.settings });
+      const globe = m.game === 'globe';
+      const kinds = globe ? ['free', 'daily', 'chrono'] : ['free', 'daily', 'survival'];
+      const kind = solo && kinds.includes(m.kind) ? m.kind : 'free';
+      const room = globe ? new GlobeRoom(makeCode(), { solo, kind, settings: m.settings }) : new Room(makeCode(), { solo, kind, settings: m.settings });
       rooms.set(room.code, room);
       // En solo la partie démarre aussitôt : inutile d'annoncer d'abord un salon d'attente.
       const player = room.join(m.secret, m.profile, ws, { quiet: solo });
@@ -112,8 +115,16 @@ export function createHub() {
     kick: (room, p, m) => room.kick(p, m.id),
     word: (room, p, m) => room.setWord(p, m.word),
     suggest: (room, p) => room.suggest(p),
-    guess: (room, p, m) => room.guess(p, m.word),
-    hint: (room, p) => room.hint(p),
+    guess: (room, p, m) => room.guess(p, room.game === 'globe' ? m.code : m.word),
+    hint: (room, p, m) => room.hint(p, m.type),
+    pass: (room, p) => {
+      if (room.game !== 'globe') throw new GameError('disabled');
+      room.pass(p);
+    },
+    gping: (room, p, m) => {
+      if (room.game !== 'globe') throw new GameError('disabled');
+      room.ping(p, m.lon, m.lat);
+    },
     giveup: (room, p) => room.giveUp(p),
     attack: (room, p, m) => room.attack(p, m.type, m.target),
     chat: (room, p, m) => room.chat(p, m.text),

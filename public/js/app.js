@@ -6,6 +6,7 @@ import { homeScreen, todaysDaily } from './ui-home.js';
 import { lobbyScreen } from './ui-lobby.js';
 import { gameScreen } from './ui-game.js';
 import { podiumScreen, tickResults, showDailyRecap, recordSoloResult } from './ui-results.js';
+import { globeScreen, todaysGlobe, showGlobeDailyRecap, recordGlobeResult } from './ui-globe.js';
 import { toast, floatEmote } from './fx.js';
 import { play } from './sfx.js';
 import { modalOpen, closeTopModal, closeAllModals, confirmModal, openModal } from './modal.js';
@@ -30,7 +31,7 @@ function pickScreen() {
   if (!room) return homeScreen;
   if (room.phase === 'lobby') return lobbyScreen;
   if (room.phase === 'gameEnd') return podiumScreen;
-  return gameScreen;
+  return room.game === 'globe' ? globeScreen : gameScreen;
 }
 
 onRender(() => {
@@ -132,7 +133,8 @@ on('state', (m) => {
   S.code = m.code;
   if (leaving && m.solo && m.phase === 'roundEnd') {
     // La partie abandonnée vient de se conclure : elle compte comme perdue, puis on sort.
-    recordSoloResult();
+    if (m.game === 'globe') recordGlobeResult();
+    else recordSoloResult();
     actions.leaveRoom();
     return;
   }
@@ -173,6 +175,8 @@ on('err', (m) => {
     if (S.room) toast('Tu n’es plus dans ce salon', { icon: '🚪', kind: 'warn', ms: 3500 });
     clearRoom();
     render();
+  } else if (current === globeScreen && globeScreen.error(m.code, m.ctx)) {
+    // message déjà affiché par l'écran du globe
   } else if (current === gameScreen) {
     gameScreen.error(m.code, m.ctx);
   } else {
@@ -242,12 +246,27 @@ on('attack', (m) => {
 });
 
 on('fx', (m) => gameScreen.fx(m));
+on('gping', (m) => {
+  if (current === globeScreen && /^p\d+$/.test(String(m.id)) && Number.isFinite(m.lon) && Number.isFinite(m.lat)) globeScreen.ping(m);
+});
 on('suggestion', (m) => gameScreen.suggestion(String(m.word ?? '')));
 
 // ───────────────────────── actions ─────────────────────────
 
 // Les règles du dernier salon servent de base, mais la langue est celle choisie à l'accueil.
-actions.createRoom = () => request({ t: 'create', secret, profile: myProfile(), settings: { ...prefs.multi, lang: prefs.lang } });
+actions.createRoom = (game = prefs.game) =>
+  game === 'globe'
+    ? request({ t: 'create', game: 'globe', secret, profile: myProfile(), settings: { ...prefs.globeMulti } })
+    : request({ t: 'create', secret, profile: myProfile(), settings: { ...prefs.multi, lang: prefs.lang } });
+
+/** Globe en solo : entraînement (free), contre la montre (chrono) ou pays du jour (daily). */
+actions.playGlobe = (kind) => {
+  if (kind === 'daily' && todaysGlobe()) {
+    showGlobeDailyRecap();
+    return;
+  }
+  request({ t: 'create', game: 'globe', secret, profile: myProfile(), solo: true, kind, settings: { ...prefs.globe } });
+};
 
 actions.joinRoom = (code) => {
   fromLink = false;

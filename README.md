@@ -1,9 +1,11 @@
 # Motcha
 
-Le jeu de mots à deviner, à jouer seul, en duel ou jusqu'à 8 en direct.
-Tu proposes un mot, chaque lettre te répond : **bien placée** (carré vert), **mal placée** (pastille rose) ou **absente** (grise).
+Des jeux à jouer seul, en duel ou jusqu'à 8 en direct. Deux jeux pour l'instant, au choix sur l'accueil :
 
-## Ce qu'il y a dedans
+- 🔤 **Mots** : tu proposes un mot, chaque lettre te répond : **bien placée** (carré vert), **mal placée** (pastille rose) ou **absente** (grise).
+- 🌍 **Globe** : un pays mystère se cache sur la carte. Tape un pays (en français ou en anglais) : il se colore selon sa distance au pays mystère, du blanc (très loin) au rouge foncé (voisin direct).
+
+## Mots
 
 **Entre amis** (de 2 à 8 joueurs, salon avec code à 4 lettres ou lien d'invitation)
 
@@ -20,7 +22,24 @@ Tu proposes un mot, chaque lettre te répond : **bien placée** (carré vert), *
 - 🎯 **Entraînement** : tes règles, autant de parties que tu veux.
 - 🔥 **Survie** : enchaîne les mots, le score se cumule jusqu'au premier raté.
 
-Et aussi : thème nuit ou jour, couleurs contrastées pour les daltoniens, clavier AZERTY ou QWERTY, bruitages, statistiques, mobile et ordinateur.
+## Globe
+
+**En solo**
+
+- 📅 **Pays du jour** : le même pays pour tout le monde, série de jours, grille de couleurs à partager.
+- 🌍 **Entraînement** : un pays au hasard ; difficulté (grands pays, pays connus, tous les pays) et région (monde, Europe, Afrique, Asie, Amériques, Océanie) au choix.
+- ⏱️ **Contre la montre** : le plus de pays possible avant le gong ; bloqué, on passe au suivant.
+
+**Entre amis** (de 2 à 8 joueurs)
+
+- ⚔️ **Duel** : chacun son tour sur la même carte. Chaque proposition aide aussi l'adversaire ; le premier qui trouve gagne la manche, et chaque « record de chaleur » rapporte des points.
+- 🤝 **Coopération** : un pays chacun son tour pour l'équipe ; tu sèches, tu passes la main. Moins d'essais, plus de points, jusqu'à trois étoiles.
+- Temps par tour, limite d'essais, indices (continent, boussole, initiale), repères posés sur la carte pour guider les autres, fiche du pays à la fin de chaque manche, récompenses au podium.
+- Globe 3D qu'on fait tourner au doigt, zoom, ou carte à plat.
+
+## Pour tous les jeux
+
+Thème nuit ou jour, couleurs contrastées pour les daltoniens, clavier AZERTY ou QWERTY, bruitages, statistiques, mobile et ordinateur.
 
 ## Lancer le jeu sur ta machine
 
@@ -81,10 +100,14 @@ server/
   room.js     un salon : joueurs, réglages, déroulé des manches
   engine.js   règles pures : couleurs des lettres, calcul des points
   words.js    dictionnaires, mot du jour
+  globe.js    pays, distances entre frontières, pays du jour
+  globe-room.js  un salon du jeu Globe (tours, indices, points)
 public/       l'interface (HTML, CSS, modules JavaScript, sans étape de build)
-data/         dictionnaires prêts à l'emploi
+data/         dictionnaires et pays prêts à l'emploi
   src/        listes de mots secrets, modifiables à la main
-scripts/      génération des dictionnaires
+public/data/  carte du monde et noms des pays (pour le navigateur)
+public/vendor/ d3-geo et topojson (dessin de la carte)
+scripts/      génération des dictionnaires et des données du Globe
 test/         tests du moteur + parties complètes simulées
 ```
 
@@ -110,3 +133,17 @@ npm test
 ```
 
 Les tests couvrent le calcul des couleurs et des points, le serveur de fichiers, puis jouent de vraies parties avec de faux joueurs connectés au serveur : solo, course à trois, maître du mot, reconnexion, expulsion. Ils vérifient en particulier qu'un joueur qui cherche encore (ou qui arrive en cours de manche) ne reçoit jamais le mot secret.
+
+## Modifier les pays (Globe)
+
+Les noms et les surnoms acceptés (« USA », « Hollande », « RDC »…) sont dans `scripts/build-globe.mjs`. Après une modification :
+
+```bash
+npm run build:globe
+```
+
+## Crédits des données
+
+- Frontières : [Natural Earth](https://www.naturalearthdata.com/) (domaine public), via le paquet `world-atlas`.
+- Pays, traductions, voisins : [mledoze/countries](https://github.com/mledoze/countries) (licence ODbL), via le paquet `world-countries`.
+- Dessin de la carte : [d3-geo](https://d3js.org/d3-geo) et [topojson-client](https://github.com/topojson/topojson-client) (licence ISC).

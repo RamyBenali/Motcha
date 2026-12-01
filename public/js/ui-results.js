@@ -2,7 +2,8 @@
 import { h, clear, avatarEl, wordTiles, fmtDuration, plural, copyText } from './dom.js';
 import { S, serverNow, me, isHost, playerById, render, actions, untilNextDaily } from './core.js';
 import { send } from './net.js';
-import { stats, saveStats, refreshStats, countOnce, dailyId, dayBefore } from './store.js';
+import { stats, saveStats, refreshStats, countOnce, dailyId, dayBefore, prefs } from './store.js';
+import { globeData, loadGlobe } from './globe/data.js';
 import { PART_LABELS, AWARDS } from './consts.js';
 import { openModal, confirmModal } from './modal.js';
 import { topbar } from './parts.js';
@@ -348,7 +349,15 @@ let recapOpen = false;
 
 function recordMulti(room, my) {
   refreshStats();
-  if (!countOnce(`${room.code}|fin|${room.history?.map((x) => x.word).join(',')}`)) return;
+  if (!countOnce(`${room.code}|fin|${room.history?.map((x) => x.word ?? x.country ?? x.chain?.length).join(',')}`)) return;
+  if (room.game === 'globe') {
+    const top = Math.max(...room.players.map((p) => p.score));
+    stats.globe.multi++;
+    const coop = room.settings.mode === 'coop';
+    if (coop ? room.history.some((x) => x.foundBy && !x.failed) : room.players.length > 1 && my.score === top && top > 0) stats.globe.multiWins++;
+    saveStats();
+    return;
+  }
   const top = Math.max(...room.players.map((p) => p.score));
   stats.multi.games++;
   if (room.players.length > 1 && my.score === top && top > 0) stats.multi.wins++;
@@ -367,11 +376,30 @@ function paintPodium() {
   const order = ranked.length >= 3 ? [1, 0, 2] : ranked.length === 2 ? [1, 0] : [0];
   const winner = ranked[0];
   const winners = ranked.filter((p) => p.score === winner.score);
+  const globe = room.game === 'globe';
+  const coop = globe && room.settings.mode === 'coop';
+  const data = globe ? globeData() : null;
+  const cname = (code) => {
+    const c = data?.byCode.get(code);
+    return c ? `${c.f} ${prefs.lang === 'en' ? c.en : c.fr}` : code;
+  };
+  const foundCount = globe ? room.history.filter((x) => x.foundBy && !x.failed).length : 0;
+  const stars = coop ? (room.team >= room.history.length * 150 ? 3 : room.team >= room.history.length * 90 ? 2 : foundCount ? 1 : 0) : 0;
 
   clear(
     podiumBody,
-    h('h1.podium-title', ranked.length < 2 ? 'Partie terminée' : winners.length > 1 ? 'Égalité parfaite !' : `${winner.name} l’emporte !`),
-    h(
+    coop
+      ? h(
+          'div.team-result',
+          h('h1.podium-title', foundCount === room.history.length ? 'Mission accomplie ! 🌍' : 'Fin de l’expédition'),
+          h('div.team-stars', stars ? '⭐'.repeat(stars) + '☆'.repeat(3 - stars) : '☆☆☆'),
+          h('div.team-score', h('b', room.team), h('span', 'points pour l’équipe')),
+          h('p.muted', `${foundCount}/${room.history.length} pays trouvés ensemble`),
+          h('div.team-members', ranked.map((p) => h('span.team-member', { class: p.id === my.id ? 'me' : '' }, avatarEl(p.avatar, 'lg'), h('b', p.name)))),
+        )
+      : h('h1.podium-title', ranked.length < 2 ? 'Partie terminée' : winners.length > 1 ? 'Égalité parfaite !' : `${winner.name} l’emporte !`),
+    !coop &&
+      h(
       'div.podium',
       order.map((i) => {
         const rank = rankOf(ranked[i], ranked);
@@ -386,7 +414,8 @@ function paintPodium() {
         );
       }),
     ),
-    ranked.length > 3 &&
+    !coop &&
+      ranked.length > 3 &&
       h(
         'ol.rest',
         { start: 4 },
@@ -413,10 +442,14 @@ function paintPodium() {
             recapOpen = e.target.open;
           },
         },
-        h('summary', 'Les mots de la partie'),
+        h('summary', globe ? 'Les pays de la partie' : 'Les mots de la partie'),
         h(
           'ul',
           room.history.map((round) => {
+            if (globe) {
+              const finder = playerById(round.foundBy);
+              return h('li', h('b', cname(round.country)), h('small', round.failed || !finder ? 'non trouvé' : `trouvé par ${finder.name} en ${round.guesses} essai${round.guesses > 1 ? 's' : ''}`));
+            }
             const found = round.results.filter((x) => x.found).length;
             const chooser = playerById(round.masterId);
             return h(
@@ -451,6 +484,15 @@ export const podiumScreen = {
 
   enter() {
     recapOpen = false;
+    if (S.room?.game === 'globe' && !globeData()) {
+      // Rechargement sur le podium : les noms des pays arrivent un instant plus tard.
+      loadGlobe()
+        .then(() => {
+          if (podiumBody) podiumBody.dataset.sig = '';
+          render();
+        })
+        .catch(() => {});
+    }
     const my = me();
     if (S.room && my) recordMulti(S.room, my);
     play('fanfare');
