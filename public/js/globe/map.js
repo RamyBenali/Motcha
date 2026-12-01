@@ -6,10 +6,20 @@ const MIN_K = 1;
 const MAX_K = 14;
 const SMALL_KM2 = 4000; // en dessous, un pays coloré est aussi marqué d'un point (sinon on ne le voit pas)
 
+// Les couleurs du thème sont lues une fois, puis seulement quand le thème change (lire le style à chaque image coûte cher).
+let palette = null;
+new MutationObserver(() => {
+  palette = null;
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-cb'] });
+
 function cssVar(name, fallback) {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
+  if (!palette) palette = new Map();
+  if (!palette.has(name)) palette.set(name, getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
+  return palette.get(name);
 }
+
+const GRATICULE = { type: 'MultiLineString', coordinates: [] };
+const SPHERE = { type: 'Sphere' };
 
 /** Point d'arrivée en partant de [lon, lat] dans la direction `deg` (0 = nord) sur `km` kilomètres. */
 function destination([lon, lat], deg, km) {
@@ -51,6 +61,7 @@ export class GlobeMap {
     this.canvas.setAttribute('aria-label', 'Carte du monde');
     this.g = this.canvas.getContext('2d');
     this.el = this.canvas;
+    this.canvas.__map = this; // pour mesurer les performances depuis la console
 
     this.pointers = new Map();
     this.bindPointer();
@@ -84,7 +95,14 @@ export class GlobeMap {
         .translate([w / 2, h / 2 + this.flatY * k]);
     }
     const base = (Math.min(w, h) / 2) * 0.92;
-    return geo.geoOrthographic().rotate(this.rotate).scale(base * k).translate([w / 2, h / 2]).clipAngle(90).precision(0.6);
+    // Pendant un mouvement, pas de rééchantillonnage des traits : c'est invisible et bien plus rapide.
+    return geo
+      .geoOrthographic()
+      .rotate(this.rotate)
+      .scale(base * k)
+      .translate([w / 2, h / 2])
+      .clipAngle(90)
+      .precision(this.moving ? 0 : 0.7);
   }
 
   setView(view) {
@@ -95,6 +113,38 @@ export class GlobeMap {
   }
 
   // ───────────── dessin ─────────────
+
+  /** Le globe bouge (doigt, molette, animation) : on dessine en version allégée, puis en détail à l'arrêt. */
+  touchMotion() {
+    this.moving = true;
+    clearTimeout(this.motionTimer);
+    this.motionTimer = setTimeout(() => {
+      this.moving = false;
+      this.draw();
+    }, 140);
+  }
+
+  /** Niveau de détail adapté au zoom (un cran plus léger pendant un mouvement). */
+  level() {
+    const levels = this.data.levels;
+    // À plat, tout le monde est visible d'un coup : on reste plus léger.
+    let i = this.view === 'flat' ? (this.k < 3 ? 0 : this.k < 7 ? 1 : 2) : this.k < 2.2 ? 0 : this.k < 5 ? 1 : 2;
+    if (this.moving && i > 0) i--;
+    return levels[i];
+  }
+
+  /**
+   * Fonction qui dit si un objet (avec son cercle englobant) peut apparaître à l'écran :
+   * sur le globe, ni de l'autre côté de la Terre, ni hors du cadre quand on zoome.
+   */
+  visibility(proj) {
+    if (this.view === 'flat') return () => true;
+    const center = proj.invert([this.w / 2, this.h / 2]);
+    if (!center || !Number.isFinite(center[0])) return () => true;
+    const reach = Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(this.w, this.h) / 2 / proj.scale())));
+    const distance = d3().geoDistance;
+    return (o) => distance(center, o.bc) - o.br < reach + 0.02;
+  }
 
   draw() {
     if (this.frame) return;
@@ -122,7 +172,7 @@ export class GlobeMap {
 
     // Océan
     g.beginPath();
-    path({ type: 'Sphere' });
+    path(SPHERE);
     if (this.view === 'globe') {
       const [cx, cy] = proj.translate();
       const r = proj.scale();
@@ -136,33 +186,43 @@ export class GlobeMap {
     g.fill();
 
     // Quadrillage
+    if (!GRATICULE.coordinates.length) GRATICULE.coordinates = geo.geoGraticule10().coordinates;
     g.beginPath();
-    path(geo.geoGraticule10());
+    path(GRATICULE);
     g.strokeStyle = grid;
     g.lineWidth = 1;
     g.stroke();
 
-    // Pays
+    // Pays : seulement ceux qui peuvent être visibles, regroupés par couleur (un remplissage par couleur).
     const pulseOn = this.pulse && now < this.pulse.until;
-    for (const f of this.data.features) {
+    const lvl = this.level();
+    const seen = this.visibility(proj);
+    const groups = new Map();
+    for (const f of lvl.features) {
+      if (!seen(f)) continue;
+      const color = (f.id === this.found ? okColor : this.colors.get(f.id)) ?? land;
+      if (!groups.has(color)) groups.set(color, []);
+      groups.get(color).push(f);
+    }
+    for (const [color, list] of groups) {
       g.beginPath();
-      path(f);
-      const color = f.id === this.found ? okColor : this.colors.get(f.id);
-      g.fillStyle = color ?? land;
+      for (const f of list) path(f);
+      g.fillStyle = color;
       g.fill();
     }
+    // Frontières : chaque trait une seule fois (et pas deux, une par pays voisin).
     g.beginPath();
-    for (const f of this.data.features) path(f);
+    for (const line of lvl.lines) if (seen(line)) path(line);
     g.strokeStyle = border;
     g.lineWidth = 0.6;
     g.stroke();
 
     // Contour épais du pays trouvé et de la dernière proposition
     const outline = (code, color, width) => {
-      const c = this.data.byCode.get(code);
-      if (!c) return;
+      const list = lvl.byCode.get(code);
+      if (!list) return;
       g.beginPath();
-      for (const f of c.features) path(f);
+      for (const f of list) path(f);
       g.strokeStyle = color;
       g.lineWidth = width;
       g.stroke();
@@ -261,13 +321,14 @@ export class GlobeMap {
     // Halo autour du globe
     if (this.view === 'globe') {
       g.beginPath();
-      path({ type: 'Sphere' });
+      path(SPHERE);
       g.strokeStyle = cssVar('--globe-rim', 'rgba(123,92,255,.55)');
       g.lineWidth = 2;
       g.stroke();
     }
 
-    if (pulseOn || this.pings.length || this.anim) this.draw();
+    // Animations en cours (repères, pulsation) : on continue ; une animation de déplacement a sa propre boucle.
+    if ((pulseOn || this.pings.length) && !this.anim) this.draw();
   }
 
   // ───────────── contenu ─────────────
@@ -347,6 +408,7 @@ export class GlobeMap {
     const step = (now) => {
       if (!this.anim || token !== this.animToken) return;
       this.anim(now);
+      this.touchMotion();
       this.paint();
       if (this.anim) requestAnimationFrame(step);
     };
@@ -355,6 +417,7 @@ export class GlobeMap {
 
   zoomBy(factor) {
     this.k = Math.max(MIN_K, Math.min(MAX_K, this.k * factor));
+    this.touchMotion();
     this.draw();
   }
 
@@ -402,10 +465,12 @@ export class GlobeMap {
         const [a, b] = [...this.pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         this.k = Math.max(MIN_K, Math.min(MAX_K, (pinch.k * d) / pinch.d));
+        this.touchMotion();
         this.draw();
         return;
       }
       if (start) start.moved += Math.abs(dx) + Math.abs(dy);
+      this.touchMotion();
       const speed = this.view === 'flat' ? 0.4 / this.k : 0.32 / this.k;
       this.rotate = [this.rotate[0] + dx * speed, this.view === 'flat' ? 0 : Math.max(-85, Math.min(85, this.rotate[1] - dy * speed))];
       if (this.view === 'flat') this.flatY += dy / this.k;

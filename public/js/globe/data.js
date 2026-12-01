@@ -49,11 +49,13 @@ export function loadGlobe() {
       await loadScript('/vendor/d3-array.min.js');
       await loadScript('/vendor/d3-geo.min.js');
       await loadScript('/vendor/topojson-client.min.js');
+      await loadScript('/vendor/topojson-simplify.min.js');
       const [topo, list] = await Promise.all([
         fetch('/data/globe-topo.json').then((r) => r.json()),
         fetch('/data/globe-countries.json').then((r) => r.json()),
       ]);
       const features = window.topojson.feature(topo, topo.objects.countries).features;
+      const levels = buildLevels(topo);
       const byCode = new Map(list.map((c) => [c.c, { ...c, features: [] }]));
       for (const f of features) if (f.id && byCode.has(f.id)) byCode.get(f.id).features.push(f);
       for (const c of byCode.values()) {
@@ -61,7 +63,7 @@ export function loadGlobe() {
         // Point d'ancrage pour les étiquettes et les déplacements : le centre de la plus grande forme.
         c.center = c.features.length ? largestCenter(c.features) : [c.ll[1], c.ll[0]];
       }
-      loaded = { features, byCode, list: [...byCode.values()] };
+      loaded = { features, levels, byCode, list: [...byCode.values()] };
       return loaded;
     })().catch((error) => {
       loading = null;
@@ -69,6 +71,48 @@ export function loadGlobe() {
     });
   }
   return loading;
+}
+
+/**
+ * Trois niveaux de détail de la carte : très simplifié (vue d'ensemble, globe qui tourne),
+ * moyen, et complet (zoom fort). On ne dessine jamais plus de points que l'écran n'en montre.
+ * Chaque forme et chaque trait de frontière porte un cercle englobant (centre + rayon en radians),
+ * pour sauter d'un coup tout ce qui est de l'autre côté du globe ou hors de l'écran.
+ */
+function buildLevels(topo) {
+  const tj = window.topojson;
+  const d3 = window.d3;
+  const pre = tj.presimplify(topo, tj.sphericalTriangleArea);
+  const keep = [0.08, 0.28, 1]; // part des points conservés à chaque niveau
+  return keep.map((share) => {
+    const t = share >= 1 ? pre : tj.simplify(pre, tj.quantile(pre, share)); // quantile(p) : poids qui garde la part p des points
+    const object = t.objects.countries;
+    const features = tj.feature(t, object).features.map((f) => bound(f, d3));
+    const lines = tj.mesh(t, object).coordinates.map((coordinates) => bound({ type: 'LineString', coordinates }, d3));
+    const byCode = new Map();
+    for (const f of features) {
+      if (!f.id) continue;
+      if (!byCode.has(f.id)) byCode.set(f.id, []);
+      byCode.get(f.id).push(f);
+    }
+    return { features, lines, byCode };
+  });
+}
+
+/** Ajoute à un objet GeoJSON son cercle englobant : `c` (centre [lon, lat]) et `r` (rayon, en radians). */
+function bound(obj, d3) {
+  const c = d3.geoCentroid(obj);
+  let r = 0;
+  const visit = (coords) => {
+    if (typeof coords[0] === 'number') {
+      const d = d3.geoDistance(c, coords);
+      if (d > r) r = d;
+    } else for (const x of coords) visit(x);
+  };
+  visit(obj.geometry ? obj.geometry.coordinates : obj.coordinates);
+  obj.bc = Number.isFinite(c[0]) ? c : [0, 0];
+  obj.br = Number.isFinite(c[0]) ? r : Math.PI;
+  return obj;
 }
 
 function largestCenter(features) {
