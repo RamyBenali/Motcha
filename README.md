@@ -146,4 +146,5 @@ npm run build:globe
 
 - Frontières : [Natural Earth](https://www.naturalearthdata.com/) (domaine public), via le paquet `world-atlas`.
 - Pays, traductions, voisins : [mledoze/countries](https://github.com/mledoze/countries) (licence ODbL), via le paquet `world-countries`.
+- Drapeaux (pour Windows, qui ne les affiche pas) : police « Twemoji Country Flags » du paquet [country-flag-emoji-polyfill](https://github.com/talkjs/country-flag-emoji-polyfill) (licence MIT), dessins [Twemoji](https://github.com/jdecked/twemoji) (licence CC-BY 4.0).
 - Dessin de la carte : [d3-geo](https://d3js.org/d3-geo) et [topojson-client](https://github.com/topojson/topojson-client) (licence ISC).

@@ -6,6 +6,15 @@
 
 /* ───────────── 1. Bases et thèmes ───────────── */
 
+/* Drapeaux des pays : Windows ne sait pas les dessiner (il affiche « FR » à la place de 🇫🇷).
+   Cette police ne contient que les drapeaux et n'est téléchargée que si la page en affiche un. */
+@font-face {
+  font-family: 'Flags';
+  src: url('/fonts/flags.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E007F;
+}
+
 @font-face {
   font-family: 'Bricolage';
   src: url('/fonts/bricolage-latin.woff2') format('woff2');
@@ -26,7 +35,7 @@
 
 :root {
   color-scheme: dark;
-  --font: 'Bricolage', ui-rounded, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font: 'Flags', 'Bricolage', ui-rounded, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   --bg: #100e24;
   --surface: #1b1840;
