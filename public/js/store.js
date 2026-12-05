@@ -62,7 +62,7 @@ const DEFAULT_PREFS = {
   lang: 'fr',
   solo: { length: 5, attempts: 6, timer: 0, hints: true, firstLetter: false },
   multi: {},
-  game: 'words', // jeu affiché à l'accueil : words | globe
+  game: 'words', // jeu affiché à l'accueil : words | globe | capitals
   globe: { level: 'normal', continent: 'world', hints: true, chrono: 180 },
   globeMulti: {},
   globeView: 'globe', // globe | flat
@@ -81,7 +81,7 @@ if (!['auto', 'azerty', 'qwerty'].includes(prefs.layout)) prefs.layout = DEFAULT
 if (!['fr', 'en'].includes(prefs.lang)) prefs.lang = DEFAULT_PREFS.lang;
 if (!isObject(prefs.multi)) prefs.multi = {};
 if (!isObject(prefs.globeMulti)) prefs.globeMulti = {};
-if (!['words', 'globe'].includes(prefs.game)) prefs.game = DEFAULT_PREFS.game;
+if (!['words', 'globe', 'capitals'].includes(prefs.game)) prefs.game = DEFAULT_PREFS.game;
 if (!['globe', 'flat'].includes(prefs.globeView)) prefs.globeView = DEFAULT_PREFS.globeView;
 if (!['easy', 'normal', 'hard'].includes(prefs.globe.level)) prefs.globe.level = DEFAULT_PREFS.globe.level;
 if (!['world', 'europe', 'africa', 'asia', 'americas', 'oceania'].includes(prefs.globe.continent)) prefs.globe.continent = DEFAULT_PREFS.globe.continent;
@@ -112,6 +112,7 @@ function readStats() {
     daily: { streak: num(daily.streak), maxStreak: num(daily.maxStreak), last: typeof daily.last === 'string' ? daily.last : null, days: obj(daily.days) },
     multi: { games: num(multi.games), wins: num(multi.wins) },
     globe: readGlobeStats(obj(raw.globe), obj, num),
+    capitals: readGlobeStats(obj(raw.capitals), obj, num),
     counted: Array.isArray(raw.counted) ? raw.counted.filter((id) => typeof id === 'string').slice(-30) : [],
   };
 }

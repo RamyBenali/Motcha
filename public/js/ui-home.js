@@ -32,6 +32,7 @@ let chronoText;
 const GAMES = {
   words: { icon: '🔤', name: 'Mots', desc: 'Devine le mot secret', tagline: ['Devine le mot secret. ', 'Bats tes potes.'] },
   globe: { icon: '🌍', name: 'Globe', desc: 'Trouve le pays mystère', tagline: ['Trouve le pays mystère sur la carte. ', 'Bats tes potes.'] },
+  capitals: { icon: '🏛️', name: 'Capitales', desc: 'Trouve la capitale mystère', tagline: ['Trouve la capitale mystère. ', 'Bats tes potes.'] },
 };
 
 /** Le résultat du mot du jour, s'il a déjà été joué dans cette langue. */
@@ -126,8 +127,8 @@ function build() {
   );
   globeModes = h(
     'div.stack.modes-list',
-    modeCard('📅', 'Pays du jour', globeDailyText, () => actions.playGlobe('daily'), 'daily'),
-    modeCard('🌍', 'Entraînement', h('small', 'Un pays au hasard, à ton rythme'), () => openGlobeSoloConfig('free', () => actions.playGlobe('free'))),
+    modeCard('📅', h('span.daily-title', 'Pays du jour'), globeDailyText, () => actions.playGlobe('daily'), 'daily'),
+    modeCard('🌍', 'Entraînement', h('small.free-text', 'Un pays au hasard, à ton rythme'), () => openGlobeSoloConfig('free', () => actions.playGlobe('free'))),
     modeCard('⏱️', 'Contre la montre', chronoText, () => openGlobeSoloConfig('chrono', () => actions.playGlobe('chrono'))),
   );
   langSlot = h('div.lang-slot');
@@ -191,7 +192,7 @@ function setLang(value) {
   prefs.lang = value;
   savePrefs();
   play('pop');
-  if (prefs.game === 'globe') toast(value === 'en' ? 'Noms des pays en anglais' : 'Noms des pays en français', { icon: FLAGS[value] });
+  if (prefs.game !== 'words') toast(value === 'en' ? 'Noms des pays en anglais' : 'Noms des pays en français', { icon: FLAGS[value] });
   else toast(value === 'en' ? 'Mots en anglais : à toi de trouver des mots anglais' : 'Mots en français', { icon: FLAGS[value] });
   homeScreen.update();
 }
@@ -225,11 +226,17 @@ function paintGame() {
     clear(taglineEl, GAMES[game].tagline[0], h('b', GAMES[game].tagline[1]));
     root.dataset.game = game;
   }
-  const globe = game === 'globe';
+  const globe = game !== 'words';
+  const caps = game === 'capitals';
   wordsModes.hidden = globe;
   globeModes.hidden = !globe;
-  langLabel.textContent = globe ? 'Langue des noms de pays' : 'Langue des mots';
-  friendsText.textContent = globe
+  // Globe et Capitales partagent leurs modes solo ; seuls les textes changent.
+  globeModes.querySelector('.daily-title').textContent = caps ? 'Capitale du jour' : 'Pays du jour';
+  globeModes.querySelector('.free-text').textContent = caps ? 'Une capitale au hasard, à ton rythme' : 'Un pays au hasard, à ton rythme';
+  langLabel.textContent = caps ? 'Langue des noms de villes' : globe ? 'Langue des noms de pays' : 'Langue des mots';
+  friendsText.textContent = caps
+    ? 'Crée un salon, envoie le lien à tes amis : duel chacun son tour ou coopération pour trouver les capitales ensemble.'
+    : globe
     ? 'Crée un salon, envoie le lien à tes amis : duel chacun son tour ou coopération pour trouver les pays ensemble.'
     : 'Crée un salon, envoie le lien à tes amis et affrontez-vous en direct : course au mot ou maître du mot.';
 }
@@ -243,8 +250,8 @@ function paintLang() {
   }
   soloLang.textContent = `${FLAGS[lang]} ${LANG_NAMES[lang]}`;
   roomLang.textContent =
-    prefs.game === 'globe'
-      ? 'Tape les pays en français ou en anglais, comme tu veux.'
+    prefs.game !== 'words'
+      ? `Tape les ${prefs.game === 'capitals' ? 'capitales' : 'pays'} en français ou en anglais, comme tu veux.`
       : lang === 'en'
         ? 'Les mots seront en anglais (modifiable dans le salon).'
         : 'Les mots seront en français (modifiable dans le salon).';
@@ -267,7 +274,7 @@ export const homeScreen = {
   update() {
     paintGame();
     paintLang();
-    const chrono = stats.globe.chronoBest;
+    const chrono = (stats[prefs.game] ?? stats.globe).chronoBest;
     chronoText.textContent = chrono ? `Le plus de pays possible · record ${chrono}` : 'Le plus de pays possible avant le gong';
     const best = stats.survival.best;
     survivalText.textContent = best ? `Enchaîne les mots sans te tromper · record ${best} pts` : 'Enchaîne les mots sans te tromper';
@@ -278,12 +285,13 @@ export const homeScreen = {
 
   tick() {
     if (!root) return;
-    const g = todaysGlobe();
+    const g = prefs.game === 'words' ? null : todaysGlobe(prefs.game);
     globeDailyText.closest('.mode').classList.toggle('done', !!g);
-    if (g) globeDailyText.textContent = `${g.found ? `Trouvé en ${plural(g.n, 'essai', 'essais')} ✅` : 'Raté 😵'} · prochain pays dans ${untilNextDaily()}`;
+    if (g) globeDailyText.textContent = `${g.found ? `Trouvé en ${plural(g.n, 'essai', 'essais')} ✅` : 'Raté 😵'} · prochain dans ${untilNextDaily()}`;
     else {
-      const gs = liveDailyStreak(dailyKeyNow(), stats.globe.daily);
-      globeDailyText.textContent = gs > 1 ? `Le même pays pour tout le monde · série de ${gs} 🔥` : 'Le même pays pour tout le monde';
+      const what = prefs.game === 'capitals' ? 'La même capitale' : 'Le même pays';
+      const gs = liveDailyStreak(dailyKeyNow(), (stats[prefs.game] ?? stats.globe).daily);
+      globeDailyText.textContent = gs > 1 ? `${what} pour tout le monde · série de ${gs} 🔥` : `${what} pour tout le monde`;
     }
     const done = todaysDaily();
     const card = dailyText.closest('.mode');

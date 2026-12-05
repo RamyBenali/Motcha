@@ -37,6 +37,12 @@ const HINTS = {
   compass: { icon: '🧭', name: 'Boussole', cost: 'Indique la direction depuis ta meilleure proposition' },
   letter: { icon: '🔤', name: 'Initiale', cost: 'Donne la première lettre' },
 };
+// Capitales : la direction est déjà donnée à chaque proposition ; la boussole devient le nombre de lettres.
+const CAP_HINTS = {
+  continent: HINTS.continent,
+  length: { icon: '🔢', name: 'Longueur', cost: 'Donne le nombre de lettres de la capitale' },
+  letter: { icon: '🔤', name: 'Initiale', cost: 'Donne la première lettre de la capitale' },
+};
 
 const G = {
   key: '',
@@ -78,9 +84,16 @@ let sideSlot;
 let viewBtn;
 
 const lang = () => prefs.lang;
+/** Jeu Capitales : même écran, mais ce qu'on cherche et propose, ce sont les capitales. */
+const capMode = () => (S.room?.game ?? prefs.game) === 'capitals';
 const country = (code) => G.data?.byCode.get(code);
-const cname = (code) => nameOf(country(code), lang());
-const flagName = (code) => `${country(code)?.f ?? '🏳️'} ${cname(code)}`;
+const capitalOf = (code) => G.data?.capitals?.get(code);
+const countryName = (code) => nameOf(country(code), lang());
+/** Le nom de ce qu'on cherche : le pays, ou sa capitale. */
+const cname = (code) => (capMode() ? nameOf(capitalOf(code), lang()) || countryName(code) : countryName(code));
+const flagName = (code) => (capMode() ? `${cname(code)} ${country(code)?.f ?? ''}` : `${country(code)?.f ?? '🏳️'} ${cname(code)}`);
+const DIR_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SO: 225, O: 270, NO: 315 };
+const itemList = () => (capMode() ? G.data.capList : G.data.list);
 
 // ───────────────────────── construction ─────────────────────────
 
@@ -195,7 +208,7 @@ function toggleView() {
 function recenter() {
   const r = S.room?.round;
   const best = r && [...r.guesses].filter((g) => g.c).sort((a, b) => a.d - b.d)[0];
-  if (best) G.map?.flyTo(best.c);
+  if (best) focusOn(best.c);
   else G.map?.reset();
 }
 
@@ -215,7 +228,7 @@ function canGuess() {
 function refreshSuggestions() {
   if (!G.data) return;
   const q = inputEl.value;
-  G.suggestions = q.trim() ? search(G.data, q, lang(), guessedSet()) : [];
+  G.suggestions = q.trim() ? search(G.data, q, lang(), guessedSet(), 6, itemList()) : [];
   G.sel = 0;
   G.picked = false;
   paintSuggestions();
@@ -244,8 +257,9 @@ function paintSuggestions() {
         },
         h('span.gl-flag', c.f),
         h('span', nameOf(c, lang())),
-        lang() === 'fr' && c.en !== c.fr && h('small', c.en),
-        lang() === 'en' && c.en !== c.fr && h('small', c.fr),
+        c.country
+          ? h('small', nameOf(c.country, lang())) // capitale : on rappelle son pays
+          : [lang() === 'fr' && c.en !== c.fr && h('small', c.en), lang() === 'en' && c.en !== c.fr && h('small', c.fr)],
       ),
     ),
   );
@@ -269,10 +283,10 @@ function submitGuess() {
   const text = inputEl.value.trim();
   if (!text) return;
   // Une ligne choisie dans la liste (flèches, clic) l'emporte ; sinon le texte exact, sinon la première suggestion.
-  const pick = (G.picked ? G.suggestions[G.sel] : null) ?? exactMatch(G.data, text) ?? G.suggestions[G.sel] ?? null;
+  const pick = (G.picked ? G.suggestions[G.sel] : null) ?? exactMatch(G.data, text, itemList()) ?? G.suggestions[G.sel] ?? null;
   G.picked = false;
   if (!pick) {
-    reject('Pays inconnu : choisis-le dans la liste');
+    reject(capMode() ? 'Capitale inconnue : choisis-la dans la liste' : 'Pays inconnu : choisis-le dans la liste');
     return;
   }
   if (guessedSet().has(pick.c)) {
@@ -336,11 +350,11 @@ function resetRound(key) {
 function paintTop(room, my) {
   const s = room.settings;
   if (room.solo) {
-    titleEl.textContent = room.kind === 'daily' ? 'Pays du jour' : room.kind === 'chrono' ? 'Contre la montre' : 'Entraînement';
-    subEl.textContent = `🌍 Globe · ${CONTINENT_NAMES[s.continent]?.fr ?? 'Monde'}`;
+    titleEl.textContent = room.kind === 'daily' ? (capMode() ? 'Capitale du jour' : 'Pays du jour') : room.kind === 'chrono' ? 'Contre la montre' : 'Entraînement';
+    subEl.textContent = `${capMode() ? '🏛️ Capitales' : '🌍 Globe'} · ${CONTINENT_NAMES[s.continent]?.fr ?? 'Monde'}`;
   } else {
     const mode = GLOBE_MODES[s.mode];
-    titleEl.textContent = `Pays ${room.roundIndex + 1}/${room.totalRounds}`;
+    titleEl.textContent = `${capMode() ? 'Capitale' : 'Pays'} ${room.roundIndex + 1}/${room.totalRounds}`;
     subEl.textContent = `${mode.icon} ${mode.name} · ${GLOBE_LEVELS[s.level].name}`;
   }
   const coop = !room.solo && s.mode === 'coop';
@@ -359,10 +373,32 @@ function paintMap(room) {
   const found = r.guesses.find((g) => g.found)?.c ?? (over ? r.secret : null);
   if (over && r.secret && !r.guesses.some((g) => g.found)) colors.set(r.secret, '#7fb30d');
   if (found) colors.set(found, '#7fb30d'); // aussi pour avoir un repère sur les tout petits pays
+  if (capMode()) {
+    // Capitales : les pays restent neutres (sauf la réponse), chaque capitale proposée est un point coloré.
+    const caps = r.guesses.filter((g) => g.c && capitalOf(g.c));
+    const answer = over && r.secret && capitalOf(r.secret) && !r.guesses.some((g) => g.found) ? [{ c: r.secret, found: true }] : [];
+    const chainDots = (r.chain ?? []).filter((x) => !x.skipped && capitalOf(x.c)).map((x) => ({ c: x.c, found: true }));
+    const all = [...chainDots, ...caps, ...answer];
+    G.map.setColors(new Map(found ? [[found, '#7fb30d']] : []), found);
+    G.map.setDots(all.map((g) => ({ lon: capitalOf(g.c).lon, lat: capitalOf(g.c).lat, color: g.found ? '#7fb30d' : heatColor(g.d), found: g.found })));
+    G.map.setLabels(all.map((g) => ({ code: g.c, text: cname(g.c), at: [capitalOf(g.c).lon, capitalOf(g.c).lat] })));
+    // La flèche de la dernière proposition montre où chercher.
+    const last = [...caps].reverse().find((g) => !g.found && g.dir);
+    G.map.setArrow(last && !over ? { from: [capitalOf(last.c).lon, capitalOf(last.c).lat], deg: DIR_DEG[last.dir] } : null);
+    return;
+  }
+  G.map.setDots([]);
   G.map.setColors(colors, found);
   G.map.setLabels(r.guesses.filter((g) => g.c).map((g) => ({ code: g.c, text: cname(g.c) })));
   const compassHint = (r.hints ?? []).find((x) => x.type === 'compass');
   G.map.setArrow(compassHint && !over ? { code: compassHint.from, deg: compassHint.deg } : null);
+}
+
+/** Centre la carte sur une proposition : le pays, ou le point de la capitale. */
+function focusOn(code) {
+  const cap = capMode() && capitalOf(code);
+  if (cap) G.map?.flyToPoint([cap.lon, cap.lat], 3);
+  else G.map?.flyTo(code);
 }
 
 /** Annonce les nouvelles propositions : son, vibration, envol de la carte. */
@@ -383,18 +419,19 @@ function noticeGuesses(room) {
       continue;
     }
     if (g.found) {
-      G.map?.flyTo(g.c);
+      focusOn(g.c);
       play('win');
       buzz([40, 40, 90]);
       setTimeout(() => confetti({ from: mapBox, count: 140 }), 600);
       if (!room.solo) pushEvent(`${who?.name ?? 'Quelqu’un'} a trouvé : ${flagName(g.c)} !`, '🎉');
       continue;
     }
-    G.map?.flyTo(g.c);
+    focusOn(g.c);
     G.map?.pulseCountry(g.c);
     const w = heatWord(g.d);
     play(g.d < 800 ? 'r2' : g.d < 3000 ? 'r1' : 'r0');
-    if (mine || room.solo) toast(`${flagName(g.c)} · ${fmtKm(g.d)} · ${w.text}`, { icon: w.icon, ms: 2200 });
+    const arrow = g.dir ? ` · ${COMPASS_ARROWS[g.dir]}` : '';
+    if (mine || room.solo) toast(`${flagName(g.c)} · ${fmtKm(g.d)}${arrow} · ${w.text}`, { icon: w.icon, ms: 2200 });
     else pushEvent(`${who?.name ?? '?'} propose ${flagName(g.c)} (${fmtKm(g.d)})`, w.icon);
     if (g.hot && r.guesses.filter((x) => x.c).length > 1 && !room.solo) pushEvent(`Nouveau record de chaleur pour ${who?.name ?? '?'} !`, '🔥');
   }
@@ -486,6 +523,7 @@ function paintHints(room) {
       let text = '';
       if (hint.type === 'continent') text = `${CONTINENT_NAMES[hint.k]?.icon ?? '🌍'} ${lang() === 'en' ? CONTINENT_NAMES[hint.k]?.en : hint.r}`;
       else if (hint.type === 'letter') text = `🔤 Commence par « ${lang() === 'en' ? hint.en : hint.fr} »`;
+      else if (hint.type === 'length') text = `🔢 ${lang() === 'en' ? hint.en : hint.fr} lettres`;
       else text = `${COMPASS_ARROWS[hint.dir]} Direction ${COMPASS_FR[hint.dir]}, depuis ${flagName(hint.from)}`;
       return h('span.gl-hint', text, !room.solo && by && h('small', ` · ${by.name}`));
     }),
@@ -501,7 +539,7 @@ function paintActions(room, my) {
   if (s.hints && playing) {
     const used = new Set((r.hints ?? []).map((x) => x.type));
     const hasGuess = r.guesses.some((g) => g.c);
-    for (const [type, info] of Object.entries(HINTS)) {
+    for (const [type, info] of Object.entries(capMode() ? CAP_HINTS : HINTS)) {
       items.push(
         h(
           'button.btn.act',
@@ -579,7 +617,13 @@ function paintList(room) {
             'li.gl-item',
             { class: g.found ? 'found' : '' },
             h('span.gl-flag', country(g.c)?.f),
-            h('span.gl-name', cname(g.c), !room.solo && g.hot && !g.found && g !== r.guesses.find((x) => x.c) && h('small', { title: 'Record de chaleur' }, ' 🔥')),
+            h(
+              'span.gl-name',
+              cname(g.c),
+              capMode() && h('small.gl-sub', ` · ${countryName(g.c)}`),
+              !room.solo && g.hot && !g.found && g !== r.guesses.find((x) => x.c) && h('small', { title: 'Record de chaleur' }, ' 🔥'),
+            ),
+            g.dir && h('span.gl-dir', { title: `Direction : ${COMPASS_FR[g.dir]}` }, COMPASS_ARROWS[g.dir]),
             !room.solo && who && avatarEl(who.avatar, 'xs'),
             h('span.gl-km', { vars: { '--c': g.found ? 'var(--ok)' : heatColor(g.d), '--ink': g.found ? 'var(--ok-ink)' : heatInk(g.d) } }, g.found ? '🎯 Trouvé' : fmtKm(g.d)),
           );
@@ -633,16 +677,30 @@ function factChips(code) {
   const c = country(code);
   if (!c) return null;
   const chips = [h('span.chip', `${CONTINENT_NAMES[c.k]?.icon ?? '🌍'} ${lang() === 'en' ? CONTINENT_NAMES[c.k]?.en ?? c.r : c.r}`)];
-  if (c.cap) chips.push(h('span.chip', `🏛️ ${c.cap}`));
+  if (c.cap && !capMode()) chips.push(h('span.chip', `🏛️ ${c.cap}`));
   if (c.km2) chips.push(h('span.chip', `📐 ${c.km2.toLocaleString('fr-FR')} km²${c.rk ? ` · ${c.rk}ᵉ plus grand` : ''}`));
   chips.push(h('span.chip', c.land ? '⛰️ Pays enclavé' : c.nb === 0 ? '🏝️ Aucun voisin terrestre' : `🤝 ${plural(c.nb, 'voisin', 'voisins')}`));
   return h('div.chips', chips);
 }
 
-function countryReveal(code, label) {
+function countryReveal(code, label = answerLabel()) {
   const c = country(code);
-  return h('div.gl-reveal', h('span.eyebrow', label), h('div.gl-reveal-flag', c?.f ?? '🏳️'), h('h2.gl-reveal-name', cname(code)), lang() === 'fr' && c && c.en !== c.fr && h('small.muted', c.en), factChips(code));
+  const cap = capMode() && capitalOf(code);
+  const other = cap ? (lang() === 'fr' ? cap.en : cap.fr) : lang() === 'fr' ? c?.en : c?.fr;
+  return h(
+    'div.gl-reveal',
+    h('span.eyebrow', label),
+    h('div.gl-reveal-flag', c?.f ?? '🏳️'),
+    h('h2.gl-reveal-name', cname(code)),
+    other && other !== cname(code) && h('small.muted', other),
+    cap && h('p.gl-reveal-of', `Pays : ${c?.f ?? ''} ${countryName(code)}`),
+    factChips(code),
+  );
 }
+
+const answerLabel = () => (capMode() ? 'La capitale était' : 'Le pays était');
+/** Les statistiques du jeu en cours (Globe et Capitales sont comptés à part). */
+const gstats = (game = capMode() ? 'capitals' : 'globe') => stats[game];
 
 function partsChips(parts) {
   const LABELS = { found: 'Trouvé', hints: 'Indices', win: 'Victoire', records: 'Records de chaleur', team: 'Équipe', chrono: 'Contre la montre' };
@@ -652,7 +710,7 @@ function partsChips(parts) {
 function shareDaily(record, key) {
   const [, month, day] = key.split('-');
   const squares = record.rows.map((d) => heatSquare(d)).join('') + (record.found ? '🟩' : '');
-  const text = `Motcha · Globe du jour ${day}/${month}\n${record.found ? `Trouvé en ${record.n} ${record.n > 1 ? 'essais' : 'essai'} 🌍` : 'Pas trouvé 😵'}\n${squares}\n${location.origin}`;
+  const text = `Motcha · ${capMode() ? 'Capitale' : 'Globe'} du jour ${day}/${month}\n${record.found ? `Trouvé en ${record.n} ${record.n > 1 ? 'essais' : 'essai'} 🌍` : 'Pas trouvé 😵'}\n${squares}\n${location.origin}`;
   copyText(text).then((ok) => toast(ok ? 'Résultat copié, colle-le où tu veux !' : 'Impossible de copier', { icon: ok ? '📋' : '⚠️' }));
 }
 
@@ -660,7 +718,7 @@ function shareDaily(record, key) {
 function recordGlobeSolo(room, my) {
   refreshStats();
   if (!countOnce(`globe|${room.code}|${room.roundIndex}|${room.round.startedAt}`)) return;
-  const st = stats.globe;
+  const st = gstats();
   const r = room.round;
   if (room.kind === 'chrono') {
     st.chronoBest = Math.max(st.chronoBest, (r.chain ?? []).filter((x) => !x.skipped).length);
@@ -695,11 +753,11 @@ function recordGlobeSolo(room, my) {
 export function recordGlobeResult() {
   const room = S.room;
   const my = me();
-  if (room?.game === 'globe' && room.solo && room.phase === 'roundEnd' && my) recordGlobeSolo(room, my);
+  if (room && room.game !== 'words' && room.solo && room.phase === 'roundEnd' && my) recordGlobeSolo(room, my);
 }
 
-export function todaysGlobe() {
-  const record = stats.globe.daily.days[dailyKeyNow()];
+export function todaysGlobe(game) {
+  const record = gstats(game).daily.days[dailyKeyNow()];
   return record && typeof record.c === 'string' && Array.isArray(record.rows) ? record : null;
 }
 
@@ -714,12 +772,12 @@ export async function showGlobeDailyRecap() {
   const clock = h('b', untilNextDaily());
   const timer = setInterval(() => (clock.textContent = untilNextDaily()), 1000);
   const m = openModal({
-    title: 'Pays du jour',
+    title: capMode() ? 'Capitale du jour' : 'Pays du jour',
     className: 'results',
     body: [
       h('div.res-emoji', record.found ? '🎉' : '😵'),
       h('h2.res-title', record.found ? `Trouvé en ${plural(record.n, 'essai', 'essais')} !` : 'Raté pour aujourd’hui'),
-      countryReveal(record.c, 'Le pays était'),
+      countryReveal(record.c),
       dailyStats(clock),
       h('button.btn.violet.big.wide', { type: 'button', onclick: () => shareDaily(record, key) }, '📤 Partager mon résultat'),
     ],
@@ -729,11 +787,11 @@ export async function showGlobeDailyRecap() {
 }
 
 function dailyStats(clock) {
-  const streak = liveDailyStreak(dailyKeyNow(), stats.globe.daily);
+  const streak = liveDailyStreak(dailyKeyNow(), gstats().daily);
   return h(
     'div.stat-row',
     h('div.stat', h('b', streak), h('small', streak > 1 ? 'jours d’affilée' : 'jour d’affilée')),
-    h('div.stat', h('b', stats.globe.daily.maxStreak), h('small', 'record')),
+    h('div.stat', h('b', gstats().daily.maxStreak), h('small', 'record')),
     h('div.stat', clock, h('small', 'avant le prochain pays')),
   );
 }
@@ -754,25 +812,25 @@ function showResult() {
     const found = chain.filter((x) => !x.skipped);
     body.push(
       h('div.res-emoji', found.length >= 5 ? '🏆' : found.length ? '⏱️' : '😵'),
-      h('h2.res-title', found.length ? `${plural(found.length, 'pays trouvé', 'pays trouvés')} !` : 'Aucun pays trouvé'),
+      h('h2.res-title', found.length ? `${capMode() ? plural(found.length, 'capitale trouvée', 'capitales trouvées') : plural(found.length, 'pays trouvé', 'pays trouvés')} !` : 'Aucune réponse trouvée'),
       h('div.gl-chain-res', chain.map((x) => h('span.gl-chip-country', { class: x.skipped ? 'skip' : '' }, `${country(x.c)?.f} ${cname(x.c)}`, !x.skipped && h('b', ` +${x.points}`)))),
-      r.secret && h('p.muted', `Le dernier pays était ${flagName(r.secret)}.`),
-      h('div.stat-row', h('div.stat', h('b', my.score), h('small', 'points')), h('div.stat', h('b', stats.globe.chronoBest), h('small', 'record de pays'))),
+      r.secret && h('p.muted', `${capMode() ? 'La dernière capitale était' : 'Le dernier pays était'} ${flagName(r.secret)}.`),
+      h('div.stat-row', h('div.stat', h('b', my.score), h('small', 'points')), h('div.stat', h('b', gstats().chronoBest), h('small', 'record'))),
     );
     footer.push(home, again('Rejouer ⏱️'));
   } else if (room.solo) {
     const won = my.status === 'won';
-    body.push(h('div.res-emoji', won ? '🎉' : '😵'), h('h2.res-title', won ? `Trouvé en ${plural(n, 'essai', 'essais')} !` : 'Pas cette fois…'), countryReveal(r.secret, 'Le pays était'));
+    body.push(h('div.res-emoji', won ? '🎉' : '😵'), h('h2.res-title', won ? `Trouvé en ${plural(n, 'essai', 'essais')} !` : 'Pas cette fois…'), countryReveal(r.secret));
     if (won && room.kind !== 'daily') body.push(h('div.res-me', h('b.res-pts', `+${my.points}`), partsChips(my.parts)));
     if (room.kind === 'daily') {
-      const record = stats.globe.daily.days[room.dailyKey];
+      const record = gstats().daily.days[room.dailyKey];
       const clock = h('b', untilNextDaily());
       G.resultClock = clock;
       body.push(dailyStats(clock));
       if (record) body.push(h('button.btn.violet.big.wide', { type: 'button', onclick: () => shareDaily(record, room.dailyKey) }, '📤 Partager mon résultat'));
       footer.push(h('button.btn.ghost.wide', { type: 'button', onclick: () => actions.leaveRoom() }, 'Retour à l’accueil'));
     } else {
-      const st = stats.globe;
+      const st = gstats();
       body.push(
         h(
           'div.stat-row',
@@ -781,7 +839,7 @@ function showResult() {
           h('div.stat', h('b', st.best || '–'), h('small', 'record d’essais')),
         ),
       );
-      footer.push(home, again('Rejouer 🌍'));
+      footer.push(home, again(capMode() ? 'Rejouer 🏛️' : 'Rejouer 🌍'));
     }
   } else {
     const coop = room.settings.mode === 'coop';
@@ -793,14 +851,14 @@ function showResult() {
         h('div.res-emoji', r.foundBy && !r.failed ? '🤝' : '🧭'),
         h('h2.res-title', r.foundBy && !r.failed ? `Bravo l’équipe ! ${'⭐'.repeat(stars)}` : 'Pays non trouvé'),
         finder && !r.failed && h('p.muted', `${finder.name} a mis dans le mille, en ${plural(n, 'essai', 'essais')} pour l’équipe.`),
-        countryReveal(r.secret, 'Le pays était'),
+        countryReveal(r.secret),
         h('div.res-me', h('b.res-pts', `+${pts}`), h('small.muted', `Score de l’équipe : ${room.team} pts`)),
       );
     } else {
       body.push(
         h('div.res-emoji', finder ? (r.foundBy === room.you ? '🏆' : '⚔️') : '🧭'),
         h('h2.res-title', finder ? (r.foundBy === room.you ? 'Tu as trouvé !' : `${finder.name} a trouvé !`) : 'Personne n’a trouvé'),
-        countryReveal(r.secret, 'Le pays était'),
+        countryReveal(r.secret),
         my.points !== null && h('div.res-me', h('b.res-pts', `+${my.points}`), partsChips(my.parts)),
         h(
           'ol.res-list',
@@ -838,12 +896,12 @@ function showResult() {
           ),
         );
       }
-      footer.push(h('button.btn.primary.big', { type: 'button', onclick: () => send({ t: 'next' }) }, last ? 'Voir le podium 🏆' : 'Pays suivant →'));
+      footer.push(h('button.btn.primary.big', { type: 'button', onclick: () => send({ t: 'next' }) }, last ? 'Voir le podium 🏆' : 'Suivant →'));
     } else footer.push(h('span.waiting', `${playerById(room.hostId)?.name ?? 'L’hôte'} lance la suite`));
   }
 
   G.modal = openModal({
-    title: room.solo ? '' : `Fin du pays ${room.roundIndex + 1}`,
+    title: room.solo ? '' : `Fin de la manche ${room.roundIndex + 1}`,
     className: 'results',
     body: h('div.res', body),
     footer,
@@ -873,7 +931,7 @@ function handleRoundEnd(room) {
     G.endSeenAt = Date.now();
     const r = room.round;
     if (r.secret && !r.guesses.some((g) => g.found)) {
-      G.map?.flyTo(r.secret);
+      focusOn(r.secret);
       play('lose');
     }
     if (room.kind === 'chrono') play('fanfare');
@@ -892,12 +950,16 @@ function handleRoundEnd(room) {
 export function openGlobeHowTo() {
   const swatch = (km, label) => h('div.legend-row', h('span.gl-swatch', { vars: { '--c': heatColor(km) } }), h('span', label));
   openModal({
-    title: 'Globe : comment jouer',
+    title: capMode() ? 'Capitales : comment jouer' : 'Globe : comment jouer',
     className: 'howto',
     body: [
-      h('p.lead', 'Un pays mystère se cache sur la carte. Tape le nom d’un pays (en français ou en anglais) : il se colore selon sa distance au pays mystère.'),
-      h('div.legend', swatch(12000, 'Blanc : très loin'), swatch(4000, 'Jaune : tu te rapproches'), swatch(1200, 'Orange : chaud'), swatch(300, 'Rouge : brûlant'), swatch(0, 'Rouge foncé : voisin direct')),
-      h('p.note', 'La distance est mesurée entre les frontières les plus proches : un pays voisin est à 0 km.'),
+      capMode()
+        ? h('p.lead', 'Une capitale mystère se cache sur la carte. Tape le nom d’une capitale (en français ou en anglais) : un point apparaît, coloré selon sa distance à la capitale mystère, avec une flèche qui indique où chercher.')
+        : h('p.lead', 'Un pays mystère se cache sur la carte. Tape le nom d’un pays (en français ou en anglais) : il se colore selon sa distance au pays mystère.'),
+      h('div.legend', swatch(12000, 'Blanc : très loin'), swatch(4000, 'Jaune : tu te rapproches'), swatch(1200, 'Orange : chaud'), swatch(300, 'Rouge : brûlant'), swatch(0, capMode() ? 'Rouge foncé : tout près' : 'Rouge foncé : voisin direct')),
+      capMode()
+        ? h('p.note', 'La distance est mesurée à vol d’oiseau entre les deux capitales. La flèche ↗️ de chaque proposition indique la direction de la capitale mystère.')
+        : h('p.note', 'La distance est mesurée entre les frontières les plus proches : un pays voisin est à 0 km.'),
       h('h3', 'Les modes'),
       h(
         'ul.modes',

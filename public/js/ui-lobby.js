@@ -113,7 +113,7 @@ function paintGlobeRules(room) {
   const set = (patch) => send({ t: 'settings', settings: patch });
   clear(
     rulesEl,
-    h('div.card-head', h('h2', '🌍 Globe · règles'), locked && h('span.tag', 'Choisies par l’hôte')),
+    h('div.card-head', h('h2', room.game === 'capitals' ? '🏛️ Capitales · règles' : '🌍 Globe · règles'), locked && h('span.tag', 'Choisies par l’hôte')),
     h(
       'div.mode-pick',
       { role: 'radiogroup', 'aria-label': 'Mode de jeu' },
@@ -171,7 +171,7 @@ function paintGlobeRules(room) {
     ),
     h(
       'div.opts',
-      optionRow('🧭', 'Indices', s.mode === 'coop' ? 'Continent, boussole, initiale : partagés par l’équipe' : 'Continent, boussole, initiale : secrets et payants', s.hints, (v) => set({ hints: v }), locked),
+      optionRow('🧭', 'Indices', (room.game === 'capitals' ? 'Continent, longueur, initiale' : 'Continent, boussole, initiale') + (s.mode === 'coop' ? ' : partagés par l’équipe' : ' : secrets et payants'), s.hints, (v) => set({ hints: v }), locked),
       optionRow('📍', 'Repères sur la carte', 'Touche la carte pour montrer une zone aux autres', s.pings, (v) => set({ pings: v }), locked),
     ),
   );
@@ -204,7 +204,7 @@ function paintFoot(room, master) {
 }
 
 function paintRules(room) {
-  if (room.game === 'globe') return paintGlobeRules(room);
+  if (room.game !== 'words') return paintGlobeRules(room);
   const s = room.settings;
   const host = isHost();
   const locked = !host;

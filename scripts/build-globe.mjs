@@ -8,7 +8,7 @@
 //   data/globe.json                   ce dont le serveur a besoin : points des frontières, voisins, niveaux
 //
 // Usage : npm run build:globe
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -349,3 +349,35 @@ writeFileSync(path.join(root, 'data', 'globe.json'), JSON.stringify(server));
 const tiers = [0, 1, 2, 3].map((t) => client.filter((c) => c.t === t).length);
 console.log(`[globe] ${client.length} pays · ${shapes.size} formes · niveaux facile ${tiers[1]}, normal ${tiers[2]}, difficile ${tiers[3]}, jamais ${tiers[0]}`);
 if (conflicts.length) console.log(`[globe] ${conflicts.length} alias ambigus ignorés : ${conflicts.join(' · ')}`);
+
+// ───────────── capitales (jeu Capitales) ─────────────
+// Source relue à la main : data/src/capitals.json, un objet par pays { c, fr, en, a, lat, lon }.
+
+const capitalsSrc = path.join(root, 'data', 'src', 'capitals.json');
+if (existsSync(capitalsSrc)) {
+  const list = JSON.parse(readFileSync(capitalsSrc, 'utf8'));
+  const known = new Set(client.map((c) => c.c));
+  const serverCaps = {};
+  const clientCaps = [];
+  const owner = new Map();
+  const skipped = [];
+  for (const cap of list) {
+    if (!known.has(cap.c) || !Number.isFinite(cap.lat) || !Number.isFinite(cap.lon)) {
+      skipped.push(cap.c);
+      continue;
+    }
+    const aliases = new Set();
+    for (const n of [cap.fr, cap.en, ...(cap.a ?? [])]) {
+      const a = normalizeName(n);
+      if (!a || (owner.has(a) && owner.get(a) !== cap.c)) continue;
+      owner.set(a, cap.c);
+      aliases.add(a);
+    }
+    serverCaps[cap.c] = { fr: cap.fr, en: cap.en, lat: cap.lat, lon: cap.lon };
+    clientCaps.push({ c: cap.c, fr: cap.fr, en: cap.en, a: [...aliases], lat: round(cap.lat), lon: round(cap.lon) });
+  }
+  clientCaps.sort((a, b) => a.fr.localeCompare(b.fr, 'fr'));
+  writeFileSync(path.join(root, 'data', 'capitals.json'), JSON.stringify(serverCaps));
+  writeFileSync(path.join(root, 'public', 'data', 'capitals.json'), JSON.stringify(clientCaps));
+  console.log(`[globe] ${clientCaps.length} capitales${skipped.length ? ` · ignorées : ${skipped.join(', ')}` : ''}`);
+}

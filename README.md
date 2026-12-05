@@ -1,9 +1,10 @@
 # Motcha
 
-Des jeux à jouer seul, en duel ou jusqu'à 8 en direct. Deux jeux pour l'instant, au choix sur l'accueil :
+Des jeux à jouer seul, en duel ou jusqu'à 8 en direct. Trois jeux, au choix sur l'accueil :
 
 - 🔤 **Mots** : tu proposes un mot, chaque lettre te répond : **bien placée** (carré vert), **mal placée** (pastille rose) ou **absente** (grise).
 - 🌍 **Globe** : un pays mystère se cache sur la carte. Tape un pays (en français ou en anglais) : il se colore selon sa distance au pays mystère, du blanc (très loin) au rouge foncé (voisin direct).
+- 🏛️ **Capitales** : une capitale mystère se cache sur la carte. Tape une capitale : un point apparaît, coloré selon la distance à vol d'oiseau, avec une flèche qui indique la direction. Mêmes modes que Globe (capitale du jour, entraînement, contre la montre, duel, coopération).
 
 ## Mots
 
@@ -136,7 +137,7 @@ Les tests couvrent le calcul des couleurs et des points, le serveur de fichiers,
 
 ## Modifier les pays (Globe)
 
-Les noms et les surnoms acceptés (« USA », « Hollande », « RDC »…) sont dans `scripts/build-globe.mjs`. Après une modification :
+Les capitales (noms français et anglais, surnoms, coordonnées) sont dans `data/src/capitals.json`. Les noms et les surnoms acceptés (« USA », « Hollande », « RDC »…) sont dans `scripts/build-globe.mjs`. Après une modification :
 
 ```bash
 npm run build:globe

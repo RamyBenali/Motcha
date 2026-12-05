@@ -50,7 +50,8 @@ export class GlobeMap {
     this.found = null; // code trouvé (en vert)
     this.pulse = null; // { code, until } : dernière proposition
     this.labels = []; // [{ code, text }]
-    this.arrow = null; // { code, deg }
+    this.arrow = null; // { code, deg } ou { from: [lon, lat], deg }
+    this.dots = []; // capitales : { lon, lat, color, text, found }
     this.pings = []; // { lon, lat, color, text, until }
     this.anim = null;
     this.frame = 0;
@@ -251,9 +252,22 @@ export class GlobeMap {
       g.stroke();
     }
 
+    // Capitales proposées : des points colorés, et leur nom
+    for (const dot of this.dots) {
+      if (!visible([dot.lon, dot.lat])) continue;
+      const [x, y] = proj([dot.lon, dot.lat]);
+      g.beginPath();
+      g.arc(x, y, dot.found ? 9 : 7, 0, Math.PI * 2);
+      g.fillStyle = dot.found ? okColor : dot.color;
+      g.fill();
+      g.lineWidth = 2.5;
+      g.strokeStyle = '#fff';
+      g.stroke();
+    }
+
     // Flèche de la boussole
     if (this.arrow) {
-      const c = this.data.byCode.get(this.arrow.code);
+      const c = this.arrow.from ? { center: this.arrow.from } : this.data.byCode.get(this.arrow.code);
       if (c) {
         const start = c.center;
         const line = { type: 'LineString', coordinates: [start, destination(start, this.arrow.deg, 1200), destination(start, this.arrow.deg, 2400)] };
@@ -286,10 +300,11 @@ export class GlobeMap {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    for (const { code, text } of this.labels) {
-      const c = this.data.byCode.get(code);
-      if (!c || !visible(c.center)) continue;
-      const [x, y] = proj(c.center);
+    for (const { code, text, at } of this.labels) {
+      const pos = at ?? this.data.byCode.get(code)?.center;
+      if (!pos || !visible(pos)) continue;
+      const [x, y0] = proj(pos);
+      const y = at ? y0 - 16 : y0; // au-dessus du point d'une capitale
       g.lineWidth = 3.5;
       g.strokeStyle = 'rgba(10,8,30,.85)';
       g.strokeText(text, x, y);
@@ -347,6 +362,16 @@ export class GlobeMap {
   setArrow(arrow) {
     this.arrow = arrow;
     this.draw();
+  }
+
+  setDots(dots) {
+    this.dots = dots;
+    this.draw();
+  }
+
+  /** Amène un point au centre avec le zoom donné (capitales). */
+  flyToPoint([lon, lat], k = 3) {
+    this.animateTo([-lon, -lat], this.view === 'flat' ? Math.max(1, k * 0.8) : k);
   }
 
   pulseCountry(code) {

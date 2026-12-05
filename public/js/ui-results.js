@@ -350,11 +350,11 @@ let recapOpen = false;
 function recordMulti(room, my) {
   refreshStats();
   if (!countOnce(`${room.code}|fin|${room.history?.map((x) => x.word ?? x.country ?? x.chain?.length).join(',')}`)) return;
-  if (room.game === 'globe') {
+  if (room.game !== 'words') {
     const top = Math.max(...room.players.map((p) => p.score));
-    stats.globe.multi++;
+    stats[room.game].multi++;
     const coop = room.settings.mode === 'coop';
-    if (coop ? room.history.some((x) => x.foundBy && !x.failed) : room.players.length > 1 && my.score === top && top > 0) stats.globe.multiWins++;
+    if (coop ? room.history.some((x) => x.foundBy && !x.failed) : room.players.length > 1 && my.score === top && top > 0) stats[room.game].multiWins++;
     saveStats();
     return;
   }
@@ -376,11 +376,13 @@ function paintPodium() {
   const order = ranked.length >= 3 ? [1, 0, 2] : ranked.length === 2 ? [1, 0] : [0];
   const winner = ranked[0];
   const winners = ranked.filter((p) => p.score === winner.score);
-  const globe = room.game === 'globe';
+  const globe = room.game !== 'words'; // Globe ou Capitales
   const coop = globe && room.settings.mode === 'coop';
   const data = globe ? globeData() : null;
   const cname = (code) => {
     const c = data?.byCode.get(code);
+    const cap = room.game === 'capitals' && data?.capitals.get(code);
+    if (cap) return `${prefs.lang === 'en' ? cap.en : cap.fr} ${c?.f ?? ''}`;
     return c ? `${c.f} ${prefs.lang === 'en' ? c.en : c.fr}` : code;
   };
   const foundCount = globe ? room.history.filter((x) => x.foundBy && !x.failed).length : 0;
@@ -442,7 +444,7 @@ function paintPodium() {
             recapOpen = e.target.open;
           },
         },
-        h('summary', globe ? 'Les pays de la partie' : 'Les mots de la partie'),
+        h('summary', room.game === 'capitals' ? 'Les capitales de la partie' : globe ? 'Les pays de la partie' : 'Les mots de la partie'),
         h(
           'ul',
           room.history.map((round) => {
@@ -484,7 +486,7 @@ export const podiumScreen = {
 
   enter() {
     recapOpen = false;
-    if (S.room?.game === 'globe' && !globeData()) {
+    if (S.room && S.room.game !== 'words' && !globeData()) {
       // Rechargement sur le podium : les noms des pays arrivent un instant plus tard.
       loadGlobe()
         .then(() => {

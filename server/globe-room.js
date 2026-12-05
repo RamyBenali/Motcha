@@ -9,7 +9,7 @@
 //
 // Le serveur fait autorité : le pays à trouver n'est envoyé qu'une fois la manche terminée.
 import { Room, GameError, LIMITS, isInt, shuffle, send } from './room.js';
-import { isCountry, country, distance, compass, randomCountry, dailyCountry, CONTINENTS, LEVELS } from './globe.js';
+import { isCountry, country, distance, compass, randomCountry, dailyCountry, hasCapital, capital, capitalDistance, capitalCompass, CONTINENTS, LEVELS } from './globe.js';
 import { dailyKey } from './words.js';
 
 export const GLOBE_LIMITS = {
@@ -23,6 +23,8 @@ export const GLOBE_LIMITS = {
 const realGuesses = (r) => r.guesses.filter((g) => g.c);
 
 export const HINT_TYPES = ['continent', 'compass', 'letter'];
+/** Capitales : chaque proposition donne déjà sa direction, la boussole est remplacée par le nombre de lettres. */
+export const CAPITAL_HINT_TYPES = ['continent', 'length', 'letter'];
 
 export const GLOBE_DEFAULTS = Object.freeze({
   mode: 'duel', // duel | coop
@@ -79,8 +81,10 @@ const freshGlobeStats = () => ({ found: 0, records: 0, guesses: 0, distSum: 0, p
 export class GlobeRoom extends Room {
   game = 'globe';
 
-  constructor(code, { solo = false, kind = 'free', settings } = {}) {
+  /** `game` : « globe » (trouver un pays) ou « capitals » (trouver une capitale, mêmes règles). */
+  constructor(code, { solo = false, kind = 'free', settings, game = 'globe' } = {}) {
     super(code, { solo, kind: solo ? kind : 'multi' });
+    this.game = game === 'capitals' ? 'capitals' : 'globe';
     this.settings = sanitizeGlobeSettings(settings);
     if (solo) this.kind = ['free', 'daily', 'chrono'].includes(kind) ? kind : 'free';
     if (this.kind === 'daily') Object.assign(this.settings, { level: 'normal', continent: 'world', hints: false });
@@ -178,12 +182,16 @@ export class GlobeRoom extends Room {
     this.sync();
   }
 
+  get capitals() {
+    return this.game === 'capitals';
+  }
+
   pickCountry() {
     if (this.kind === 'daily') {
       this.dailyKey = dailyKey();
-      return dailyCountry(this.dailyKey);
+      return dailyCountry(this.dailyKey, this.capitals);
     }
-    return randomCountry(this.settings.level, this.settings.continent, this.usedCountries);
+    return randomCountry(this.settings.level, this.settings.continent, this.usedCountries, this.capitals);
   }
 
   // ───────────────────────── tours de jeu ─────────────────────────
@@ -226,16 +234,19 @@ export class GlobeRoom extends Room {
       this.endRound(now);
       return;
     }
-    if (!isCountry(code)) throw new GameError('unknownCountry');
+    if (!isCountry(code) || (this.capitals && !hasCapital(code))) throw new GameError(this.capitals ? 'unknownCapital' : 'unknownCountry');
     if (r.guesses.some((g) => g.c === code)) throw new GameError('dupCountry');
     if (realGuesses(r).length >= GLOBE_LIMITS.maxGuesses) throw new GameError('badRequest');
 
-    const d = code === r.secret ? 0 : distance(code, r.secret);
+    const d = code === r.secret ? 0 : this.capitals ? capitalDistance(code, r.secret) : distance(code, r.secret);
     const found = code === r.secret;
     // Record de chaleur : plus proche que toutes les propositions précédentes (la toute première n'en est pas un).
     const hot = !found && r.best !== Infinity && d < r.best;
     if (!found) r.best = Math.min(r.best, d);
-    r.guesses.push({ c: code, d, by: p.id, hot, found });
+    const guess = { c: code, d, by: p.id, hot, found };
+    // Capitales : chaque proposition indique aussi dans quelle direction chercher.
+    if (this.capitals && !found) guess.dir = capitalCompass(code, r.secret).dir;
+    r.guesses.push(guess);
     this.used = true;
 
     const st = p.stats;
@@ -321,14 +332,16 @@ export class GlobeRoom extends Room {
     if (this.phase !== 'playing' || p.r.status !== 'playing') throw new GameError('notPlaying');
     if (!this.settings.hints) throw new GameError('disabled');
     if (Date.now() < this.round.startedAt) throw new GameError('notStarted');
-    if (typeof type !== 'string' || !HINT_TYPES.includes(type)) throw new GameError('badRequest');
+    if (typeof type !== 'string' || !(this.capitals ? CAPITAL_HINT_TYPES : HINT_TYPES).includes(type)) throw new GameError('badRequest');
     const r = this.round;
     const list = this.isCoop ? r.hints : p.r.hints;
     if (list.some((h) => h.type === type)) throw new GameError('hintUsed');
     const secret = country(r.secret);
     let hint;
+    const named = this.capitals ? capital(r.secret) : secret; // ce qu'il faut trouver : la capitale ou le pays
     if (type === 'continent') hint = { type, k: secret.k, r: secret.r };
-    else if (type === 'letter') hint = { type, fr: secret.fr[0], en: secret.en[0] };
+    else if (type === 'letter') hint = { type, fr: named.fr[0], en: named.en[0] };
+    else if (type === 'length') hint = { type, fr: [...named.fr].filter((ch) => /\p{L}/u.test(ch)).length, en: [...named.en].filter((ch) => /\p{L}/u.test(ch)).length };
     else {
       // La boussole part de la proposition la plus proche (la sienne ou, en équipe, celle de n'importe qui).
       const mine = r.guesses.filter((g) => g.c && (!this.turnBased || this.isCoop || g.by === p.id));
@@ -523,7 +536,7 @@ export class GlobeRoom extends Room {
     return {
       t: 'state',
       now,
-      game: 'globe',
+      game: this.game,
       code: this.code,
       solo: this.solo,
       kind: this.kind,

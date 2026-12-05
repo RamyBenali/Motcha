@@ -3195,9 +3195,25 @@ ul.scores li {
 
 .game-pick {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-  width: min(460px, 100%);
+  width: min(640px, 100%);
+}
+
+.gl-sub {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.gl-dir {
+  flex: none;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.gl-reveal-of {
+  color: var(--muted);
+  font-weight: 700;
 }
 
 .game-opt {

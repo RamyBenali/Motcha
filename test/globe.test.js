@@ -325,3 +325,45 @@ test('duel : si tous les joueurs partent, le spectateur n’est pas coincé ; pa
   d.send({ t: 'start' });
   assert.equal((await d.next((m) => m.t === 'err')).code, 'badPhase');
 });
+
+test('capitales : distance entre capitales, direction, indices propres, le pays reste secret', async () => {
+  const { capital, hasCapital, capitalDistance, capitalCompass, pool: poolOf } = await import('../server/globe.js');
+  assert.equal(capital('FRA').fr, 'Paris');
+  assert.ok(Math.abs(capitalDistance('FRA', 'GBR') - 344) < 25, 'Paris–Londres ≈ 344 km');
+  assert.equal(capitalCompass('FRA', 'ESP').dir, 'SO');
+  assert.ok(poolOf('normal', 'world', true).every(hasCapital));
+
+  const a = await app.player('Ana');
+  a.send({ t: 'create', game: 'capitals', secret: a.secret, profile: a.profile, solo: true, kind: 'free', settings: { level: 'easy' } });
+  let s = await a.until((x) => x.phase === 'playing');
+  assert.equal(s.game, 'capitals');
+  const room = app.room(s.code);
+  const secret = room.round.secret;
+  assert.ok(hasCapital(secret));
+  const [w] = wrong(room, 1);
+  a.send({ t: 'guess', code: w });
+  s = await a.until((x) => x.round.guesses.length === 1);
+  assert.equal(s.round.guesses[0].d, capitalDistance(w, secret));
+  assert.equal(s.round.guesses[0].dir, capitalCompass(w, secret).dir);
+  a.send({ t: 'hint', type: 'compass' });
+  assert.equal((await a.next((m) => m.t === 'err')).code, 'badRequest', 'pas de boussole : chaque proposition donne déjà la direction');
+  a.send({ t: 'hint', type: 'length' });
+  a.send({ t: 'hint', type: 'letter' });
+  s = await a.until((x) => x.round.hints.length === 2);
+  const hints = Object.fromEntries(s.round.hints.map((x) => [x.type, x]));
+  assert.equal(hints.letter.fr, capital(secret).fr[0]);
+  assert.ok(hints.length.fr > 0);
+  a.send({ t: 'guess', code: 'ATA' });
+  assert.equal((await a.next((m) => m.t === 'err')).code, 'unknownCapital');
+  for (const text of a.raw) if (JSON.parse(text).phase === 'playing') assert.ok(!text.includes(`"secret":"${secret}"`));
+  a.send({ t: 'guess', code: secret });
+  s = await a.until((x) => x.phase === 'roundEnd');
+  assert.equal(s.round.secret, secret);
+  assert.equal(s.players[0].status, 'won');
+
+  // Duel de capitales : même mécanique de tours que le Globe.
+  const b = await app.player('Bob');
+  b.send({ t: 'create', game: 'capitals', secret: b.secret, profile: b.profile, settings: { mode: 'duel' } });
+  s = await b.until((x) => x.phase === 'lobby');
+  assert.equal(s.game, 'capitals');
+});

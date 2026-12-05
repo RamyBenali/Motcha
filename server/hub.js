@@ -59,10 +59,10 @@ export function createHub() {
       if (rooms.size >= MAX_ROOMS) throw new GameError('busy');
       leaveCurrent(ws.ctx);
       const solo = m.solo === true;
-      const globe = m.game === 'globe';
+      const globe = m.game === 'globe' || m.game === 'capitals';
       const kinds = globe ? ['free', 'daily', 'chrono'] : ['free', 'daily', 'survival'];
       const kind = solo && kinds.includes(m.kind) ? m.kind : 'free';
-      const room = globe ? new GlobeRoom(makeCode(), { solo, kind, settings: m.settings }) : new Room(makeCode(), { solo, kind, settings: m.settings });
+      const room = globe ? new GlobeRoom(makeCode(), { solo, kind, settings: m.settings, game: m.game }) : new Room(makeCode(), { solo, kind, settings: m.settings });
       rooms.set(room.code, room);
       // En solo la partie démarre aussitôt : inutile d'annoncer d'abord un salon d'attente.
       const player = room.join(m.secret, m.profile, ws, { quiet: solo });
@@ -115,14 +115,14 @@ export function createHub() {
     kick: (room, p, m) => room.kick(p, m.id),
     word: (room, p, m) => room.setWord(p, m.word),
     suggest: (room, p) => room.suggest(p),
-    guess: (room, p, m) => room.guess(p, room.game === 'globe' ? m.code : m.word),
+    guess: (room, p, m) => room.guess(p, room.game === 'words' ? m.word : m.code),
     hint: (room, p, m) => room.hint(p, m.type),
     pass: (room, p) => {
-      if (room.game !== 'globe') throw new GameError('disabled');
+      if (room.game === 'words') throw new GameError('disabled');
       room.pass(p);
     },
     gping: (room, p, m) => {
-      if (room.game !== 'globe') throw new GameError('disabled');
+      if (room.game === 'words') throw new GameError('disabled');
       room.ping(p, m.lon, m.lat);
     },
     giveup: (room, p) => room.giveUp(p),

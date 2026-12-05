@@ -1,9 +1,16 @@
 // Données et règles pures du jeu Globe : pays, distances, pays du jour.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 
 /** code ISO alpha-3 → { fr, en, k: continent, r: région, t: niveau, ll: [lat, lon], b: voisins, p: points des frontières } */
 const COUNTRIES = JSON.parse(readFileSync(new URL('../data/globe.json', import.meta.url), 'utf8'));
+
+/** code du pays → { fr, en, lat, lon } de sa capitale (jeu Capitales). */
+const CAPITALS_FILE = new URL('../data/capitals.json', import.meta.url);
+const CAPITALS = existsSync(CAPITALS_FILE) ? JSON.parse(readFileSync(CAPITALS_FILE, 'utf8')) : {};
+
+export const hasCapital = (code) => typeof code === 'string' && Object.hasOwn(CAPITALS, code);
+export const capital = (code) => CAPITALS[code];
 
 export const CONTINENTS = ['europe', 'africa', 'asia', 'americas', 'oceania'];
 export const LEVELS = ['easy', 'normal', 'hard'];
@@ -14,24 +21,27 @@ export const countryCount = () => Object.keys(COUNTRIES).length;
 
 const TIER_MAX = { easy: 1, normal: 2, hard: 3 };
 
-/** Les pays qui peuvent être à trouver, selon la difficulté et le continent. */
-export function pool(level = 'normal', continent = 'world') {
+/**
+ * Les pays qui peuvent être à trouver, selon la difficulté et le continent.
+ * `capitals` : seulement ceux dont on connaît la capitale (jeu Capitales).
+ */
+export function pool(level = 'normal', continent = 'world', capitals = false) {
   const max = TIER_MAX[level] ?? 2;
   const list = Object.keys(COUNTRIES).filter((code) => {
     const c = COUNTRIES[code];
-    return c.t > 0 && c.t <= max && (continent === 'world' || c.k === continent);
+    return c.t > 0 && c.t <= max && (continent === 'world' || c.k === continent) && (!capitals || hasCapital(code));
   });
   // Un continent peu fourni en grands pays (Océanie en « facile ») : on élargit plutôt que de bloquer.
   if (list.length >= 6 || level === 'hard') return list;
-  return pool(level === 'easy' ? 'normal' : 'hard', continent);
+  return pool(level === 'easy' ? 'normal' : 'hard', continent, capitals);
 }
 
 /**
  * Un pays au hasard, en évitant ceux déjà joués (`exclude`).
  * Quand tous les pays de la liste ont été joués, on repart à zéro (sauf le dernier, pour ne pas le répéter).
  */
-export function randomCountry(level, continent, exclude) {
-  const list = pool(level, continent);
+export function randomCountry(level, continent, exclude, capitals = false) {
+  const list = pool(level, continent, capitals);
   let left = exclude ? list.filter((c) => !exclude.has(c)) : list;
   if (!left.length) {
     const last = exclude ? [...exclude].pop() : null;
@@ -83,10 +93,26 @@ export function distance(a, b) {
   return km;
 }
 
+/** Distance entre les capitales de deux pays, en km. */
+export function capitalDistance(a, b) {
+  const A = CAPITALS[a];
+  const B = CAPITALS[b];
+  return Math.round(haversine([A.lon, A.lat], [B.lon, B.lat]));
+}
+
+/** Direction (sur 8) pour aller de la capitale de a à celle de b. */
+export function capitalCompass(a, b) {
+  return bearing([CAPITALS[a].lat, CAPITALS[a].lon], [CAPITALS[b].lat, CAPITALS[b].lon]);
+}
+
 /** Direction (sur 8) pour aller du pays a au pays b, d'après leurs centres. */
 export function compass(a, b) {
-  const [lat1, lon1] = COUNTRIES[a].ll.map(rad);
-  const [lat2, lon2] = COUNTRIES[b].ll.map(rad);
+  return bearing(COUNTRIES[a].ll, COUNTRIES[b].ll);
+}
+
+function bearing(from, to) {
+  const [lat1, lon1] = from.map(rad);
+  const [lat2, lon2] = to.map(rad);
   const y = Math.sin(lon2 - lon1) * Math.cos(lat2);
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
   const bearing = (Math.atan2(y, x) * 180) / Math.PI;
@@ -106,7 +132,7 @@ function fnv1a(text) {
 }
 
 /** Même pays pour tout le monde un jour donné. */
-export function dailyCountry(key) {
-  const list = pool('normal', 'world').sort();
-  return list[fnv1a(`${key}|globe`) % list.length];
+export function dailyCountry(key, capitals = false) {
+  const list = pool('normal', 'world', capitals).sort();
+  return list[fnv1a(`${key}|${capitals ? 'capitale' : 'globe'}`) % list.length];
 }

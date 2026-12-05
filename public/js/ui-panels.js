@@ -13,7 +13,7 @@ import { play } from './sfx.js';
 
 export function openHowTo() {
   // Sur l'accueil, l'aide suit le jeu choisi ; dans un salon, le jeu du salon.
-  if ((S.room?.game ?? prefs.game) === 'globe') {
+  if ((S.room?.game ?? prefs.game) !== 'words') {
     openGlobeHowTo();
     return;
   }
@@ -162,21 +162,29 @@ export function openStats() {
       ),
       h('h3', 'Entre amis'),
       h('div.stat-row', big(multi.games, 'parties'), big(multi.wins, 'victoires')),
-      h('h3', '🌍 Globe'),
-      h(
-        'div.stat-row',
-        big(stats.globe.played, stats.globe.played > 1 ? 'parties solo' : 'partie solo'),
-        big(stats.globe.wins ? (stats.globe.guesses / stats.globe.wins).toFixed(1).replace('.', ',') : '–', 'essais en moyenne'),
-        big(stats.globe.best || '–', 'record d’essais'),
-        big(stats.globe.chronoBest, 'record contre la montre'),
-      ),
-      h(
-        'div.stat-row',
-        big(liveDailyStreak(dailyKeyNow(), stats.globe.daily), 'jours d’affilée'),
-        big(stats.globe.daily.maxStreak, 'record de jours'),
-        big(stats.globe.multi, 'parties entre amis'),
-        big(stats.globe.multiWins, 'victoires'),
-      ),
+      ...[
+        ['globe', '🌍 Globe'],
+        ['capitals', '🏛️ Capitales'],
+      ].flatMap(([key, title]) => {
+        const g = stats[key];
+        return [
+          h('h3', title),
+          h(
+            'div.stat-row',
+            big(g.played, g.played > 1 ? 'parties solo' : 'partie solo'),
+            big(g.wins ? (g.guesses / g.wins).toFixed(1).replace('.', ',') : '–', 'essais en moyenne'),
+            big(g.best || '–', 'record d’essais'),
+            big(g.chronoBest, 'record contre la montre'),
+          ),
+          h(
+            'div.stat-row',
+            big(liveDailyStreak(dailyKeyNow(), g.daily), 'jours d’affilée'),
+            big(g.daily.maxStreak, 'record de jours'),
+            big(g.multi, 'parties entre amis'),
+            big(g.multiWins, 'victoires'),
+          ),
+        ];
+      }),
     ],
   });
 }

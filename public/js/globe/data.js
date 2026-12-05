@@ -50,9 +50,12 @@ export function loadGlobe() {
       await loadScript('/vendor/d3-geo.min.js');
       await loadScript('/vendor/topojson-client.min.js');
       await loadScript('/vendor/topojson-simplify.min.js');
-      const [topo, list] = await Promise.all([
+      const [topo, list, caps] = await Promise.all([
         fetch('/data/globe-topo.json').then((r) => r.json()),
         fetch('/data/globe-countries.json').then((r) => r.json()),
+        fetch('/data/capitals.json')
+          .then((r) => (r.ok ? r.json() : []))
+          .catch(() => []),
       ]);
       const features = window.topojson.feature(topo, topo.objects.countries).features;
       const levels = buildLevels(topo);
@@ -63,7 +66,14 @@ export function loadGlobe() {
         // Point d'ancrage pour les étiquettes et les déplacements : le centre de la plus grande forme.
         c.center = c.features.length ? largestCenter(c.features) : [c.ll[1], c.ll[0]];
       }
-      loaded = { features, levels, byCode, list: [...byCode.values()] };
+      // Capitales : mêmes champs que les pays pour la recherche (n, a, t, f), plus leur position.
+      const capitals = new Map();
+      for (const cap of caps) {
+        const c = byCode.get(cap.c);
+        if (!c) continue;
+        capitals.set(cap.c, { ...cap, f: c.f, t: c.t, country: c, n: { fr: normalizeName(cap.fr), en: normalizeName(cap.en) } });
+      }
+      loaded = { features, levels, byCode, list: [...byCode.values()], capitals, capList: [...capitals.values()] };
       return loaded;
     })().catch((error) => {
       loading = null;
@@ -139,11 +149,11 @@ export const nameOf = (c, lang) => (c ? (lang === 'en' ? c.en : c.fr) : '');
  * Pays correspondant à ce qu'on tape, du plus probable au moins probable.
  * On cherche dans les noms français, anglais et dans tous les alias.
  */
-export function search(data, query, lang, exclude = new Set(), max = 6) {
+export function search(data, query, lang, exclude = new Set(), max = 6, list = data.list) {
   const q = normalizeName(query);
   if (!q) return [];
   const results = [];
-  for (const c of data.list) {
+  for (const c of list) {
     if (exclude.has(c.c)) continue;
     let score = 0;
     const own = c.n[lang] ?? c.n.fr;
@@ -161,10 +171,10 @@ export function search(data, query, lang, exclude = new Set(), max = 6) {
 }
 
 /** Le pays désigné sans ambiguïté par ce texte, s'il y en a un. */
-export function exactMatch(data, query) {
+export function exactMatch(data, query, list = data.list) {
   const q = normalizeName(query);
   if (!q) return null;
-  return data.list.find((c) => c.n.fr === q || c.n.en === q || c.a.includes(q)) ?? null;
+  return list.find((c) => c.n.fr === q || c.n.en === q || c.a.includes(q)) ?? null;
 }
 
 // ───────────── chaleur ─────────────
